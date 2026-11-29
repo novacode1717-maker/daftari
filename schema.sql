@@ -1,3 +1,4 @@
+
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS users (
@@ -9,13 +10,13 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
   email_verified INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL -- تم التعديل
+  created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
-  expires_at TEXT NOT NULL, -- تم التعديل
+  expires_at TEXT NOT NULL,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
@@ -43,7 +44,7 @@ CREATE TABLE IF NOT EXISTS customers (
   total INTEGER NOT NULL,
   paid INTEGER NOT NULL DEFAULT 0,
   monthly INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL, -- تم التعديل
+  created_at TEXT NOT NULL,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
@@ -53,12 +54,19 @@ CREATE TABLE IF NOT EXISTS payment_history (
   user_id TEXT NOT NULL,
   description TEXT NOT NULL,
   amount INTEGER NOT NULL,
-  created_at TEXT NOT NULL, -- تم التعديل
+  created_at TEXT NOT NULL,
   FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_customers_user ON customers(user_id);
-CREATE INDEX IF NOT EXISTS idx_history_customer ON payment_history(customer_id, user_id);
-CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at);
-CREATE INDEX IF NOT EXISTS idx_reset_expiry ON reset_tokens(expires_at);
+CREATE INDEX IF NOT EXISTS idx_customers_user
+ON customers(user_id);
+
+CREATE INDEX IF NOT EXISTS idx_history_customer
+ON payment_history(customer_id, user_id);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_expiry
+ON sessions(expires_at);
+
+CREATE INDEX IF NOT EXISTS idx_reset_expiry
+ON reset_tokens(expires_at);
