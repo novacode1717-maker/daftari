@@ -326,12 +326,24 @@ async function api(path, options = {}) {
   const isJson = (response.headers.get("content-type") || "").includes("application/json");
   const result = isJson ? await response.json().catch(() => ({})) : {};
 
-  if (!response.ok) {
-    if (response.status === 401 && path !== "/auth/login") {
-      showAuth("انتهت الجلسة، سجّل الدخول مرة أخرى.");
-    }
-    throw new Error(result.error || result.message || `خطأ (${response.status})، حاول مرة أخرى.`);
+ if (!response.ok) {
+  // 1. ننشئ الـ Error مرة وحدة
+  const error = new Error(result.error || result.message || `خطأ (${response.status})، حاول مرة أخرى.`);
+
+  // 2. نضيف عليه علامة الـ verification إذا السيرفر رجعها
+  if (result.needsVerification) {
+    error.needsVerification = true;
   }
+
+  // 3. إذا الجلسة منتهية، نطلع الزبون لصفحة الدخول ونعلم الـ error إنه تعاملنا معه
+  if (response.status === 401 && path !== "/auth/login") {
+    error.handled = true;
+    showAuth("انتهت الجلسة، سجّل الدخول مرة أخرى.");
+  }
+
+  // 4. نرمي نفس الـ error اللي عدلنا عليه (مو واحد جديد)
+  throw error; 
+}
 
   return result;
 }
@@ -427,17 +439,25 @@ $("loginForm").addEventListener("submit", async event => {
   setBusy("loginForm", true);
   try {
     const result = await post("/auth/login", {
-      email:$("loginEmail").value.trim(),
-      password:$("loginPassword").value
+      email: $("loginEmail").value.trim(),
+      password: $("loginPassword").value
     });
 
     await loadCustomers();
     showDashboard();
-
     $("welcomeTitle").textContent = "مرحباً " + (result.user?.ownerName || "بك");
     $("welcomeShop").textContent = result.user?.shopName || "إدارة متجرك";
   } catch(error) {
-    showMessage(error.message);
+    // 🆕 أضف هذا الجزء
+    if (error.needsVerification) {
+      $("verifyEmail").value = $("loginEmail").value.trim();
+      showForm("verifyForm");
+      return showMessage("أدخل رمز التحقق المرسل لبريدك.", true);
+    }
+    // 🆕 إذا الجلسة انتهت، ما نكرر الرسالة (لأن api() تعامل معها)
+    if (!error.handled) {
+      showMessage(error.message);
+    }
   } finally {
     setBusy("loginForm", false);
   }
