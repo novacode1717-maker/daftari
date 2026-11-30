@@ -1,0 +1,18 @@
+{
+  "name": "daftari-as",
+  "main": "index.js",
+  "compatibility_date": "2025-05-01",
+  "assets": {
+    "directory": "./",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "none"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "daftari_db",
+      "database_id": "d6716de4-8df5-4375-91dd-550c5f175690"
+    }
+  ]
+}
