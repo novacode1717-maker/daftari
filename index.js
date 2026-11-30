@@ -588,20 +588,73 @@ async function login(request, env) {
 // AUTH - LOGOUT
 // ==========================================
 
-async function logout(request, env) {
-  const token = getCookie(request, "daftari_session");
+async function addPayment(request, env, user, customerId) {
+  const body = await readBody(request);
+  if (body.error) return json({ success: false, error: body.error }, 400, request);
 
-  if (token) {
-    const tokenHash = await sha256(token);
-    await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
+  const amount = Number(body.amount);
+  const description = cleanText(body.description, 200) || "دفعة جديدة";
+
+  if (!validAmount(amount)) {
+    return json({ success: false, error: "مبلغ الدفعة غير صحيح." }, 400, request);
   }
 
-  return json(
-    { success: true, message: "تم تسجيل الخروج بنجاح." },
-    200,
-    request,
-    { "Set-Cookie": clearCookieHeader(request) }
-  );
+  const customer = await env.DB.prepare(`
+    SELECT id, total, paid
+    FROM customers
+    WHERE id = ? AND user_id = ?
+    LIMIT 1
+  `).bind(customerId, user.id).first();
+
+  if (!customer) {
+    return json({ success: false, error: "الزبون غير موجود." }, 404, request);
+  }
+
+  const totalCents = toCents(customer.total);
+  const currentPaidCents = toCents(customer.paid);
+  const amountCents = toCents(amount);
+  const remainingCents = totalCents - currentPaidCents;
+
+  if (amountCents > remainingCents) {
+    return json({ success: false, error: "مبلغ الدفعة أكبر من المبلغ المتبقي." }, 400, request);
+  }
+
+  const newPaid = fromCents(currentPaidCents + amountCents);
+  const currentPaid = fromCents(currentPaidCents);
+  const paymentAmount = fromCents(amountCents);
+  const now = new Date().toISOString();
+
+  // 1. تحديث المبلغ المدفوع
+  const updateResult = await env.DB.prepare(`
+    UPDATE customers
+    SET paid = ?
+    WHERE id = ? AND user_id = ? AND paid = ?
+  `).bind(newPaid, customerId, user.id, currentPaid).run();
+
+  // 2. التأكد من نجاح التحديث
+  if (!updateResult.meta || updateResult.meta.changes !== 1) {
+    return json({
+      success: false,
+      error: "تعذر تسجيل الدفعة. حدّث الصفحة وحاول مرة أخرى."
+    }, 409, request);
+  }
+
+  // 3. تسجيل الحركة في السجل
+  await env.DB.prepare(`
+    INSERT INTO payment_history (
+      id, customer_id, user_id, description, amount, created_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).bind(
+    randomHex(16), customerId, user.id, description, -paymentAmount, now
+  ).run();
+
+  return json({
+    success: true,
+    message: "تم تسجيل الدفعة بنجاح.",
+    paid: newPaid,
+    remaining: fromCents(totalCents - toCents(newPaid))
+  }, 200, request);
 }
 
 // ==========================================
