@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "daftari-as",
   "main": "index.js",
-  "compatibility_date": "2026-05-01",
+  "compatibility_date": "2025-05-01",
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
