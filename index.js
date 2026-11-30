@@ -75,7 +75,11 @@ export default {
         return await getCustomerDetails(request, env, session.user, customerMatch[1]);
       }
 
-      return json({ success: false, error: "المسار المطلوب غير موجود." }, 404, request);
+      if (path.startsWith("/api/")) {
+  return json({ success: false, error: "المسار المطلوب غير موجود." }, 404, request);
+}
+
+return env.ASSETS.fetch(request);
 
     } catch (error) {
       console.error("Daftari Worker error:", error);
