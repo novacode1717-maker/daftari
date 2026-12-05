@@ -3,7 +3,6 @@
  * File: index.js
  * Compatible with Daftari white/blue index.html
  */
-
 const SESSION_DAYS = 7;
 const CODE_MINUTES = 10;
 const RESET_MINUTES = 30;
@@ -633,7 +632,6 @@ async function forgotPassword(request, env) {
     console.error("APP_BASE_URL is missing");
     return json({ success: false, error: "إعداد رابط الموقع APP_BASE_URL غير موجود." }, 500, request);
   }
-
   const token = randomHex(32);
   const tokenHash = await sha256(token);
   const expiresAt = expiration(RESET_MINUTES);
@@ -673,7 +671,6 @@ async function forgotPassword(request, env) {
 
   return json({ success: true, message: genericMessage }, 200, request);
 }
-
 // ==========================================
 // PASSWORD RESET - RESET PASSWORD
 // ==========================================
