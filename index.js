@@ -674,7 +674,6 @@ async function forgotPassword(request, env) {
 // ==========================================
 // PASSWORD RESET - RESET PASSWORD
 // ==========================================
-
 async function resetPassword(request, env) {
   const body = await readBody(request);
   if (body.error) return json({ success: false, error: body.error }, 400, request);
