@@ -82,7 +82,7 @@ return env.ASSETS.fetch(request);
 
     } catch (error) {
       console.error("Daftari Worker error:", error);
-      return json({ success: false, error: "حدث خطأ داخلي في الخادم." }, 500, request);
+      return json({ success: false, error: error.message || "حدث خطأ داخلي في الخادم." }, 500, request);
     }
   }
 };
