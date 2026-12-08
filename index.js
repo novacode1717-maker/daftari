@@ -6,7 +6,7 @@
 const SESSION_DAYS = 7;
 const CODE_MINUTES = 10;
 const RESET_MINUTES = 30;
-const PASSWORD_ITERATIONS = 310000;
+const PASSWORD_ITERATIONS = 100000;
 
 const corsHeaders = {
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
