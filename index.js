@@ -224,7 +224,8 @@ async function verifyPassword(password, stored) {
       key, 256
     );
 
-    const newHash = Array.from(new Uint8Array(bits)).map(byte => byte.toString(16).padStart(2, "0")).join("");
+    const newHash = Array.from(new Uint8Array(bits)).map(byte
+      => byte.toString(16).padStart(2, "0")).join("");
     return newHash === originalHash;
   } catch {
     return false;
@@ -260,138 +261,54 @@ function getCookie(request, name) {
 }
 
 // ==========================================
-// EMAIL
+// WHATSAPP (Replaces EMAIL)
 // ==========================================
 
-async function sendEmail(env, to, subject, html) {
-  if (!env.RESEND_API_KEY || !env.MAIL_FROM) {
-    throw new Error("إعدادات البريد RESEND_API_KEY أو MAIL_FROM غير موجودة");
+async function sendWhatsApp(env, toPhone, code) {
+  if (!env.WHATSAPP_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID) {
+    throw new Error("إعدادات واتساب غير موجودة في البيئة.");
   }
 
-  const response = await fetch("https://api.resend.com/emails", {
+  // تنسيق الرقم العراقي (إضافة 964 وحذف الصفر)
+  let formattedPhone = String(toPhone).trim();
+  if (formattedPhone.startsWith("0")) formattedPhone = "964" + formattedPhone.substring(1);
+  if (!formattedPhone.startsWith("964")) formattedPhone = "964" + formattedPhone;
+
+  const url = `https://graph.facebook.com/v20.0/${env.WHATSAPP_PHONE_NUMBER_ID}/messages`;
+  
+  const payload = {
+    messaging_product: "whatsapp",
+    to: formattedPhone,
+    type: "template",
+    template: {
+      name: "auth_otp", // اسم القالب اللي نسويه في ميتا
+      language: { code: "ar" },
+      components: [
+        {
+          type: "body",
+          parameters: [{ type: "text", text: code }]
+        }
+      ]
+    }
+  };
+
+  const response = await fetch(url, {
     method: "POST",
     headers: {
-      "Authorization": `Bearer ${env.RESEND_API_KEY}`,
+      "Authorization": `Bearer ${env.WHATSAPP_TOKEN}`,
       "Content-Type": "application/json"
     },
-    body: JSON.stringify({ from: env.MAIL_FROM, to: [to], subject, html })
+    body: JSON.stringify(payload)
   });
 
   if (!response.ok) {
-    const details = await response.text();
-    console.error("Resend error:", details);
-    throw new Error("فشل إرسال البريد الإلكتروني");
+    const errorDetails = await response.text();
+    console.error("WhatsApp API error:", errorDetails);
+    throw new Error("فشل إرسال رسالة واتساب");
   }
 
   return response.json();
 }
-
-function emailCodeHtml(code) {
-  return `
-    <div dir="rtl" style="font-family:Arial;text-align:center;padding:25px;background:#ffffff;color:#172b45">
-      <h2 style="color:#1769d2">مرحباً بك في دفتري</h2>
-      <p>رمز تأكيد حسابك هو:</p>
-      <h1 style="letter-spacing:8px;color:#1769d2">${code}</h1>
-      <p>صلاحية الرمز ${CODE_MINUTES} دقائق.</p>
-    </div>
-  `;
-}
-
-async function createEmailCode(env, user) {
-  const code = randomCode();
-  const codeHash = await sha256(code);
-  const expiresAt = expiration(CODE_MINUTES);
-
-  await env.DB.prepare(`
-    INSERT INTO email_codes (user_id, code_hash, expires_at)
-    VALUES (?, ?, ?)
-    ON CONFLICT(user_id) DO UPDATE SET
-      code_hash = excluded.code_hash,
-      expires_at = excluded.expires_at
-  `).bind(user.id, codeHash, expiresAt).run();
-
-  await sendEmail(env, user.email, "رمز تأكيد حساب دفتري", emailCodeHtml(code));
-}
-
-// ==========================================
-// SESSIONS
-// ==========================================
-
-async function createSession(request, env, user) {
-  const token = randomHex(32);
-  const tokenHash = await sha256(token);
-  const expiresAt = expiration(SESSION_DAYS * 24 * 60);
-
-  await env.DB.prepare(`
-    INSERT INTO sessions (token_hash, user_id, expires_at)
-    VALUES (?, ?, ?)
-  `).bind(tokenHash, user.id, expiresAt).run();
-
-  return json(
-    {
-      success: true,
-      message: "تم تسجيل الدخول بنجاح",
-      user: {
-        id: user.id,
-        ownerName: user.owner_name,
-        fatherName: user.father_name,
-        shopName: user.shop_name,
-        shopAddress: user.shop_address,
-        email: user.email
-      }
-    },
-    200,
-    request,
-    {
-      "Set-Cookie": `daftari_session=${token}; ${cookieOptions(request, SESSION_DAYS * 24 * 60 * 60)}`
-    }
-  );
-}
-
-async function requireSession(request, env) {
-  const token = getCookie(request, "daftari_session");
-
-  if (!token) {
-    return { error: json({ success: false, error: "يرجى تسجيل الدخول." }, 401, request) };
-  }
-
-  const tokenHash = await sha256(token);
-
-  const result = await env.DB.prepare(`
-    SELECT
-      s.token_hash, s.expires_at, u.id, u.owner_name, u.father_name,
-      u.shop_name, u.shop_address, u.email, u.email_verified
-    FROM sessions s
-    JOIN users u ON u.id = s.user_id
-    WHERE s.token_hash = ?
-    LIMIT 1
-  `).bind(tokenHash).first();
-
-  if (!result) {
-    return { error: json({ success: false, error: "الجلسة غير صالحة، يرجى تسجيل الدخول." }, 401, request) };
-  }
-
-  if (isExpired(result.expires_at)) {
-    await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
-    return { error: json({ success: false, error: "انتهت الجلسة، يرجى تسجيل الدخول مجدداً." }, 401, request) };
-  }
-
-  if (Number(result.email_verified) !== 1) {
-    return { error: json({ success: false, error: "يرجى تأكيد البريد الإلكتروني أولاً." }, 403, request) };
-  }
-
-  return {
-    user: {
-      id: result.id,
-      ownerName: result.owner_name,
-      fatherName: result.father_name,
-      shopName: result.shop_name,
-      shopAddress: result.shop_address,
-      email: result.email
-    }
-  };
-}
-
 // ==========================================
 // AUTH - REGISTER
 // ==========================================
@@ -405,10 +322,11 @@ async function register(request, env) {
   const shopName = cleanText(body.shopName, 150);
   const shopAddress = cleanText(body.shopAddress, 250);
   const email = normalizeEmail(body.email);
+  const phone = cleanText(body.phone, 20); // أضفنا رقم الهاتف
   const password = String(body.password || "");
 
-  if (!ownerName || !fatherName || !shopName || !shopAddress || !email || !password) {
-    return json({ success: false, error: "يرجى ملء جميع الحقول المطلوبة." }, 400, request);
+  if (!ownerName || !fatherName || !shopName || !shopAddress || !email || !phone || !password) {
+    return json({ success: false, error: "يرجى ملء جميع الحقول المطلوبة، بما فيها رقم الهاتف." }, 400, request);
   }
 
   if (!validEmail(email)) {
@@ -420,40 +338,46 @@ async function register(request, env) {
   }
 
   const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ? LIMIT 1").bind(email).first();
-
   if (existing) {
     return json({ success: false, error: "هذا البريد الإلكتروني مسجل مسبقاً." }, 409, request);
+  }
+  
+  const existingPhone = await env.DB.prepare("SELECT id FROM users WHERE phone = ? LIMIT 1").bind(phone).first();
+  if (existingPhone) {
+    return json({ success: false, error: "رقم الهاتف مسجل مسبقاً." }, 409, request);
   }
 
   const userId = randomHex(16);
   const passwordHash = await hashPassword(password);
 
+  // إضافة حقل الهاتف في قاعدة البيانات
   await env.DB.prepare(`
     INSERT INTO users (
       id, owner_name, father_name, shop_name, shop_address,
-      email, password_hash, email_verified, created_at
+      email, phone, password_hash, email_verified, created_at
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
   `).bind(
     userId, ownerName, fatherName, shopName, shopAddress,
-    email, passwordHash, new Date().toISOString()
+    email, phone, passwordHash, new Date().toISOString()
   ).run();
 
-  const user = { id: userId, email };
+  const user = { id: userId, email, phone };
 
   try {
-    await createEmailCode(env, user);
+    // استدعاء دالة الواتساب
+    await createOtpCode(env, user);
   } catch (error) {
-    console.error("Registration email error:", error);
+    console.error("Registration WhatsApp error:", error);
     return json({
       success: false,
-      error: "تم إنشاء الحساب، لكن تعذر إرسال رمز التأكيد. حاول إعادة إرسال الرمز."
+      error: "تم إنشاء الحساب، لكن تعذر إرسال رمز التحقق عبر واتساب."
     }, 500, request);
   }
 
   return json({
     success: true,
-    message: "تم إنشاء الحساب. أرسلنا رمز التأكيد إلى بريدك الإلكتروني.",
+    message: "تم إنشاء الحساب. أرسلنا رمز التحقق إلى رقم واتساب الخاص بك.",
     userId
   }, 201, request);
 }
@@ -466,23 +390,23 @@ async function verifyEmail(request, env) {
   const body = await readBody(request);
   if (body.error) return json({ success: false, error: body.error }, 400, request);
 
-  const email = normalizeEmail(body.email);
+  const phone = cleanText(body.phone, 20); // صرنا نبحث بالهاتف
   const code = String(body.code || "").trim();
 
-  if (!validEmail(email) || !/^\d{6}$/.test(code)) {
-    return json({ success: false, error: "البريد الإلكتروني أو رمز التأكيد غير صحيح." }, 400, request);
+  if (!phone || !/^\d{6}$/.test(code)) {
+    return json({ success: false, error: "رقم الهاتف أو رمز التأكيد غير صحيح." }, 400, request);
   }
 
   const user = await env.DB.prepare(
-    "SELECT id, email, email_verified FROM users WHERE email = ? LIMIT 1"
-  ).bind(email).first();
+    "SELECT id, phone, email_verified FROM users WHERE phone = ? LIMIT 1"
+  ).bind(phone).first();
 
   if (!user) {
-    return json({ success: false, error: "الحساب غير موجود." }, 404, request);
+    return json({ success: false, error: "رقم الهاتف غير مسجل." }, 404, request);
   }
 
   if (Number(user.email_verified) === 1) {
-    return json({ success: true, message: "البريد الإلكتروني مؤكد مسبقاً." }, 200, request);
+    return json({ success: true, message: "الحساب مؤكد مسبقاً." }, 200, request);
   }
 
   const savedCode = await env.DB.prepare(
@@ -504,9 +428,8 @@ async function verifyEmail(request, env) {
     env.DB.prepare("DELETE FROM email_codes WHERE user_id = ?").bind(user.id)
   ]);
 
-  return json({ success: true, message: "تم تأكيد البريد الإلكتروني بنجاح." }, 200, request);
+  return json({ success: true, message: "تم تأكيد الحساب بنجاح." }, 200, request);
 }
-
 // ==========================================
 // AUTH - RESEND EMAIL CODE
 // ==========================================
@@ -515,34 +438,33 @@ async function resendCode(request, env) {
   const body = await readBody(request);
   if (body.error) return json({ success: false, error: body.error }, 400, request);
 
-  const email = normalizeEmail(body.email);
+  const phone = cleanText(body.phone, 20); // البحث بالهاتف
 
-  if (!validEmail(email)) {
-    return json({ success: false, error: "يرجى إدخال بريد إلكتروني صحيح." }, 400, request);
+  if (!phone) {
+    return json({ success: false, error: "يرجى إدخال رقم هاتف صحيح." }, 400, request);
   }
 
   const user = await env.DB.prepare(
-    "SELECT id, email, email_verified FROM users WHERE email = ? LIMIT 1"
-  ).bind(email).first();
+    "SELECT id, email, phone, email_verified FROM users WHERE phone = ? LIMIT 1"
+  ).bind(phone).first();
 
   if (!user) {
     return json({ success: false, error: "الحساب غير موجود." }, 404, request);
   }
 
   if (Number(user.email_verified) === 1) {
-    return json({ success: true, message: "البريد الإلكتروني مؤكد مسبقاً." }, 200, request);
+    return json({ success: true, message: "الحساب مؤكد مسبقاً." }, 200, request);
   }
 
   try {
-    await createEmailCode(env, user);
+    await createOtpCode(env, user);
   } catch (error) {
     console.error("Resend code error:", error);
-    return json({ success: false, error: "تعذر إرسال رمز التأكيد. حاول مرة أخرى." }, 500, request);
+    return json({ success: false, error: "تعذر إرسال رمز التحقق. حاول مرة أخرى." }, 500, request);
   }
 
-  return json({ success: true, message: "تم إرسال رمز تأكيد جديد إلى بريدك الإلكتروني." }, 200, request);
+  return json({ success: true, message: "تم إرسال رمز تأكيد جديد إلى واتساب." }, 200, request);
 }
-
 // ==========================================
 // AUTH - LOGIN
 // ==========================================
