@@ -212,8 +212,7 @@ async function verifyPassword(password, stored) {
       key, 256
     );
 
-    const newHash = Array.from(new Uint8Array(bits)).map(byte
-      => byte.toString(16).padStart(2, "0")).join("");
+    const newHash = Array.from(new Uint8Array(bits)).map(byte=> byte.toString(16).padStart(2, "0")).join("");
     return newHash === originalHash;
   } catch {
     return false;
