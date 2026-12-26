@@ -1,6 +1,5 @@
 /*
- * Daftari - Cloudflare Workers + D1
- * File: index.js (Phone Auth + WhatsApp Version)
+ * Daftari - Cloudflare Workers + D1 + Wevlix OTP
  */
 const SESSION_DAYS = 7;
 const CODE_MINUTES = 10;
@@ -133,12 +132,27 @@ function cleanText(value, maxLength = 200) {
   return value.trim().slice(0, maxLength);
 }
 
+function formatPhoneE164(phone) {
+  let digits = String(phone || "").replace(/\D/g, "");
+
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if (digits.startsWith("0")) digits = "964" + digits.slice(1);
+
+  if (!digits.startsWith("964") && digits.length === 10 && digits.startsWith("7")) {
+    digits = "964" + digits;
+  }
+
+  return "+" + digits;
+}
+
 function toCents(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return NaN;
+
   const cents = Math.round(number * 100);
   if (!Number.isSafeInteger(cents)) return NaN;
   if (Math.abs(number * 100 - cents) > 0.000001) return NaN;
+
   return cents;
 }
 
@@ -172,21 +186,41 @@ async function sha256(value) {
 
 async function hashPassword(password) {
   const salt = randomHex(16);
+
   const key = await crypto.subtle.importKey(
-    "raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
   );
-  const saltBytes = new Uint8Array(salt.match(/.{2}/g).map(byte => parseInt(byte, 16)));
+
+  const saltBytes = new Uint8Array(
+    salt.match(/.{2}/g).map(byte => parseInt(byte, 16))
+  );
+
   const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt: saltBytes, iterations: PASSWORD_ITERATIONS, hash: "SHA-256" },
-    key, 256
+    {
+      name: "PBKDF2",
+      salt: saltBytes,
+      iterations: PASSWORD_ITERATIONS,
+      hash: "SHA-256"
+    },
+    key,
+    256
   );
-  const hash = Array.from(new Uint8Array(bits)).map(byte => byte.toString(16).padStart(2, "0")).join("");
+
+  const hash = Array.from(new Uint8Array(bits))
+    .map(byte => byte.toString(16).padStart(2, "0"))
+    .join("");
+
   return `pbkdf2$${PASSWORD_ITERATIONS}$${salt}$${hash}`;
 }
 
 async function verifyPassword(password, stored) {
   try {
     if (typeof stored !== "string") return false;
+
     const parts = stored.split("$");
     if (parts.length !== 4 || parts[0] !== "pbkdf2") return false;
 
@@ -195,24 +229,40 @@ async function verifyPassword(password, stored) {
     const originalHash = parts[3];
 
     if (
-      !Number.isInteger(iterations) || iterations < 100000 || iterations > 1000000 ||
-      !/^[a-f0-9]{32}$/.test(salt) || !/^[a-f0-9]{64}$/.test(originalHash)
-    ) return false;
+      !Number.isInteger(iterations) ||
+      iterations < 100000 ||
+      iterations > 1000000 ||
+      !/^[a-f0-9]{32}$/.test(salt) ||
+      !/^[a-f0-9]{64}$/.test(originalHash)
+    ) {
+      return false;
+    }
 
     const key = await crypto.subtle.importKey(
-      "raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]
+      "raw",
+      new TextEncoder().encode(password),
+      "PBKDF2",
+      false,
+      ["deriveBits"]
     );
+
     const bits = await crypto.subtle.deriveBits(
       {
         name: "PBKDF2",
-        salt: new Uint8Array(salt.match(/.{2}/g).map(byte => parseInt(byte, 16))),
+        salt: new Uint8Array(
+          salt.match(/.{2}/g).map(byte => parseInt(byte, 16))
+        ),
         iterations,
         hash: "SHA-256"
       },
-      key, 256
+      key,
+      256
     );
 
-    const newHash = Array.from(new Uint8Array(bits)).map(byte=> byte.toString(16).padStart(2, "0")).join("");
+    const newHash = Array.from(new Uint8Array(bits))
+      .map(byte => byte.toString(16).padStart(2, "0"))
+      .join("");
+
     return newHash === originalHash;
   } catch {
     return false;
@@ -229,6 +279,7 @@ function isExpired(value) {
 
 function getCookie(request, name) {
   const cookieHeader = request.headers.get("Cookie") || "";
+
   for (const cookie of cookieHeader.split(";")) {
     const separator = cookie.indexOf("=");
     if (separator === -1) continue;
@@ -244,54 +295,112 @@ function getCookie(request, name) {
       }
     }
   }
+
   return null;
 }
 
 // ==========================================
-// WHATSAPP INTEGRATION
+// WEVLIX OTP INTEGRATION
 // ==========================================
 
-async function sendWhatsApp(env, toPhone, code) {
-  if (!env.WHATSAPP_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID) {
-    throw new Error("إعدادات واتساب غير موجودة في البيئة.");
+async function sendWevlixOtp(env, phone) {
+  if (!env.WEVLIX_API_KEY) {
+    throw new Error("إعدادات Wevlix غير موجودة (WEVLIX_API_KEY).");
   }
 
-  let formattedPhone = String(toPhone).trim();
-  if (formattedPhone.startsWith("0")) formattedPhone = "964" + formattedPhone.substring(1);
-  if (!formattedPhone.startsWith("964")) formattedPhone = "964" + formattedPhone;
+  const baseUrl = (env.WEVLIX_BASE_URL || "https://api.wevlix.com").replace(/\/+$/, "");
 
-  const url = `https://graph.facebook.com/v20.0/${env.WHATSAPP_PHONE_NUMBER_ID}/messages`;
-  const payload = {
-    messaging_product: "whatsapp",
-    to: formattedPhone,
-    type: "template",
-    template: {
-      name: "auth_otp",
-      language: { code: "ar" },
-      components: [{ type: "body", parameters: [{ type: "text", text: code }] }]
-    }
-  };
-
-  const response = await fetch(url, {
+  const response = await fetch(`${baseUrl}/v1/otp/send`, {
     method: "POST",
     headers: {
-      "Authorization": `Bearer ${env.WHATSAPP_TOKEN}`,
+      "X-API-Key": env.WEVLIX_API_KEY,
       "Content-Type": "application/json"
     },
-    body: JSON.stringify(payload)
+    body: JSON.stringify({
+      to: formatPhoneE164(phone),
+      clientMessageId: `daftari-${randomHex(6)}`,
+      locale: "ar"
+    })
   });
 
+  const data = (await response.json().catch(() => ({}))) || {};
+
   if (!response.ok) {
-    const errorDetails = await response.text();
-    console.error("WhatsApp API error:", errorDetails);
-    throw new Error("فشل إرسال رسالة واتساب");
+    console.error("Wevlix send error:", data);
+    throw new Error(
+      data.message ||
+      data.error ||
+      "فشل إرسال رمز التحقق عبر واتساب."
+    );
   }
-  return response.json();
+
+  const messageId =
+    data.messageId ||
+    data.message_id ||
+    data.id ||
+    (data.data &&
+      (data.data.messageId || data.data.message_id || data.data.id));
+
+  if (!messageId) {
+    console.error("Wevlix missing messageId:", data);
+    throw new Error("لم يتم استلام معرف الرسالة من Wevlix.");
+  }
+
+  return String(messageId);
+}
+
+async function verifyWevlixOtp(env, messageId, code) {
+  if (!env.WEVLIX_API_KEY) {
+    throw new Error("إعدادات Wevlix غير موجودة (WEVLIX_API_KEY).");
+  }
+
+  const baseUrl = (env.WEVLIX_BASE_URL || "https://api.wevlix.com").replace(/\/+$/, "");
+
+  const response = await fetch(`${baseUrl}/v1/otp/verify`, {
+    method: "POST",
+    headers: {
+      "X-API-Key": env.WEVLIX_API_KEY,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      messageId: String(messageId),
+      code: String(code)
+    })
+  });
+
+  const data = (await response.json().catch(() => ({}))) || {};
+
+  if (!response.ok) {
+    console.error("Wevlix verify error:", data);
+    return {
+      valid: false,
+      error: data.message || data.error || "رمز التحقق غير صحيح أو منتهي الصلاحية."
+    };
+  }
+
+  const explicitFalse =
+    data.verified === false ||
+    data.valid === false ||
+    data.success === false ||
+    data.ok === false ||
+    (data.data &&
+      (data.data.verified === false || data.data.valid === false)) ||
+    data.status === "invalid" ||
+    data.status === "failed" ||
+    data.status === "expired";
+
+  if (explicitFalse) {
+    return {
+      valid: false,
+      error: data.message || data.error || "رمز التحقق غير صحيح."
+    };
+  }
+
+  return { valid: true };
 }
 
 async function createOtpCode(env, user) {
-  const code = randomCode();
-  const codeHash = await sha256(code);
+  const messageId = await sendWevlixOtp(env, user.phone);
   const expiresAt = expiration(CODE_MINUTES);
 
   await env.DB.prepare(`
@@ -300,9 +409,9 @@ async function createOtpCode(env, user) {
     ON CONFLICT(user_id) DO UPDATE SET
       code_hash = excluded.code_hash,
       expires_at = excluded.expires_at
-  `).bind(user.id, codeHash, expiresAt).run();
+  `).bind(user.id, messageId, expiresAt).run();
 
-  await sendWhatsApp(env, user.phone, code);
+  return messageId;
 }
 
 // ==========================================
@@ -407,14 +516,17 @@ async function register(request, env) {
     return json({ success: false, error: "كلمة المرور يجب أن تكون من 6 إلى 128 حرفاً." }, 400, request);
   }
 
-  const existingPhone = await env.DB.prepare("SELECT id FROM users WHERE phone = ? LIMIT 1").bind(phone).first();
+  const existingPhone = await env.DB.prepare(
+    "SELECT id FROM users WHERE phone = ? LIMIT 1"
+  ).bind(phone).first();
+
   if (existingPhone) {
     return json({ success: false, error: "رقم الهاتف مسجل مسبقاً." }, 409, request);
   }
 
   const userId = randomHex(16);
   const passwordHash = await hashPassword(password);
-  const dummyEmail = `${userId}@daftari.local`; // إيميل وهمي لأن قاعدة البيانات تتطلبه
+  const dummyEmail = `${userId}@daftari.local`;
 
   await env.DB.prepare(`
     INSERT INTO users (
@@ -423,8 +535,15 @@ async function register(request, env) {
     )
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
   `).bind(
-    userId, ownerName, fatherName, shopName, shopAddress,
-    dummyEmail, phone, passwordHash, new Date().toISOString()
+    userId,
+    ownerName,
+    fatherName,
+    shopName,
+    shopAddress,
+    dummyEmail,
+    phone,
+    passwordHash,
+    new Date().toISOString()
   ).run();
 
   const user = { id: userId, phone };
@@ -435,7 +554,7 @@ async function register(request, env) {
     console.error("Registration WhatsApp error:", error);
     return json({
       success: false,
-      error: "تم إنشاء الحساب، لكن تعذر إرسال رمز التحقق. حاول إعادة إرسال الرمز."
+      error: error.message || "تم إنشاء الحساب، لكن تعذر إرسال رمز التحقق. حاول إعادة إرسال الرمز."
     }, 500, request);
   }
 
@@ -481,10 +600,21 @@ async function verifyEmail(request, env) {
     return json({ success: false, error: "انتهت صلاحية الرمز. اطلب رمزاً جديداً." }, 400, request);
   }
 
-  const submittedHash = await sha256(code);
+  try {
+    const result = await verifyWevlixOtp(env, savedCode.code_hash, code);
 
-  if (submittedHash !== savedCode.code_hash) {
-    return json({ success: false, error: "رمز التأكيد غير صحيح." }, 400, request);
+    if (!result.valid) {
+      return json({
+        success: false,
+        error: result.error || "رمز التأكيد غير صحيح."
+      }, 400, request);
+    }
+  } catch (error) {
+    console.error("Verify Wevlix error:", error);
+    return json({
+      success: false,
+      error: error.message || "تعذر التحقق من الرمز."
+    }, 500, request);
   }
 
   await env.DB.batch([
@@ -525,7 +655,10 @@ async function resendCode(request, env) {
     await createOtpCode(env, user);
   } catch (error) {
     console.error("Resend code error:", error);
-    return json({ success: false, error: "تعذر إرسال رمز التحقق. حاول مرة أخرى." }, 500, request);
+    return json({
+      success: false,
+      error: error.message || "تعذر إرسال رمز التحقق. حاول مرة أخرى."
+    }, 500, request);
   }
 
   return json({ success: true, message: "تم إرسال رمز تأكيد جديد إلى واتساب." }, 200, request);
@@ -578,12 +711,17 @@ async function login(request, env) {
 // ==========================================
 // AUTH - LOGOUT
 // ==========================================
+
 async function logout(request, env) {
   const token = getCookie(request, "daftari_session");
+
   if (token) {
     const tokenHash = await sha256(token);
-    await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
+    await env.DB.prepare(
+      "DELETE FROM sessions WHERE token_hash = ?"
+    ).bind(tokenHash).run();
   }
+
   return json(
     { success: true, message: "تم تسجيل الخروج." },
     200,
@@ -606,18 +744,25 @@ async function forgotPassword(request, env) {
     return json({ success: false, error: "يرجى إدخال رقم هاتف صحيح." }, 400, request);
   }
 
-  const genericMessage = "إذا كان الرقم مسجلاً، فستصلك رسالة واتساب تحتوي على رمز الاستعادة.";
-  const user = await env.DB.prepare("SELECT id, phone FROM users WHERE phone = ? LIMIT 1").bind(phone).first();
+  const genericMessage =
+    "إذا كان الرقم مسجلاً، فستصلك رسالة واتساب تحتوي على رمز الاستعادة.";
+
+  const user = await env.DB.prepare(
+    "SELECT id, phone FROM users WHERE phone = ? LIMIT 1"
+  ).bind(phone).first();
 
   if (!user) {
     return json({ success: true, message: genericMessage }, 200, request);
   }
 
   try {
-    await createOtpCode(env, user); // إرسال رمز التحقق عبر الواتساب
+    await createOtpCode(env, user);
   } catch (error) {
     console.error("Password reset WhatsApp error:", error);
-    return json({ success: false, error: "تعذر إرسال رسالة الاستعادة. حاول مرة أخرى." }, 500, request);
+    return json({
+      success: false,
+      error: error.message || "تعذر إرسال رسالة الاستعادة. حاول مرة أخرى."
+    }, 500, request);
   }
 
   return json({ success: true, message: genericMessage }, 200, request);
@@ -626,6 +771,7 @@ async function forgotPassword(request, env) {
 // ==========================================
 // PASSWORD RESET - RESET PASSWORD (Phone + Code)
 // ==========================================
+
 async function resetPassword(request, env) {
   const body = await readBody(request);
   if (body.error) return json({ success: false, error: body.error }, 400, request);
@@ -642,19 +788,37 @@ async function resetPassword(request, env) {
     return json({ success: false, error: "كلمة المرور يجب أن تكون من 6 إلى 128 حرفاً." }, 400, request);
   }
 
-  const user = await env.DB.prepare("SELECT id FROM users WHERE phone = ? LIMIT 1").bind(phone).first();
+  const user = await env.DB.prepare(
+    "SELECT id FROM users WHERE phone = ? LIMIT 1"
+  ).bind(phone).first();
+
   if (!user) {
     return json({ success: false, error: "الحساب غير موجود." }, 404, request);
   }
 
-  const savedCode = await env.DB.prepare("SELECT code_hash, expires_at FROM email_codes WHERE user_id = ? LIMIT 1").bind(user.id).first();
+  const savedCode = await env.DB.prepare(
+    "SELECT code_hash, expires_at FROM email_codes WHERE user_id = ? LIMIT 1"
+  ).bind(user.id).first();
+
   if (!savedCode || isExpired(savedCode.expires_at)) {
     return json({ success: false, error: "انتهت صلاحية الرمز. اطلب رمزاً جديداً." }, 400, request);
   }
 
-  const submittedHash = await sha256(code);
-  if (submittedHash !== savedCode.code_hash) {
-    return json({ success: false, error: "رمز التحقق غير صحيح." }, 400, request);
+  try {
+    const result = await verifyWevlixOtp(env, savedCode.code_hash, code);
+
+    if (!result.valid) {
+      return json({
+        success: false,
+        error: result.error || "رمز التحقق غير صحيح."
+      }, 400, request);
+    }
+  } catch (error) {
+    console.error("Reset verify error:", error);
+    return json({
+      success: false,
+      error: error.message || "تعذر التحقق من الرمز."
+    }, 500, request);
   }
 
   const passwordHash = await hashPassword(password);
@@ -716,8 +880,16 @@ async function createCustomer(request, env, user) {
       )
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(
-      customerId, user.id, name, phone, address, purchaseName,
-      totalValue, paidValue, monthlyValue, now
+      customerId,
+      user.id,
+      name,
+      phone,
+      address,
+      purchaseName,
+      totalValue,
+      paidValue,
+      monthlyValue,
+      now
     ),
 
     env.DB.prepare(`
@@ -726,7 +898,12 @@ async function createCustomer(request, env, user) {
       )
       VALUES (?, ?, ?, ?, ?, ?)
     `).bind(
-      randomHex(16), customerId, user.id, "قيمة الشراء", totalValue, now
+      randomHex(16),
+      customerId,
+      user.id,
+      "قيمة الشراء",
+      totalValue,
+      now
     )
   ];
 
@@ -738,8 +915,12 @@ async function createCustomer(request, env, user) {
         )
         VALUES (?, ?, ?, ?, ?, ?)
       `).bind(
-        randomHex(16), customerId, user.id,
-        "الدفعة الأولى", -paidValue, now
+        randomHex(16),
+        customerId,
+        user.id,
+        "الدفعة الأولى",
+        -paidValue,
+        now
       )
     );
   }
@@ -885,14 +1066,23 @@ async function addPayment(request, env, user, customerId) {
         WHERE id = ? AND user_id = ? AND paid = ?
       )
     `).bind(
-      randomHex(16), customerId, user.id, description,
-      -paymentAmount, now, customerId, user.id, newPaid
+      randomHex(16),
+      customerId,
+      user.id,
+      description,
+      -paymentAmount,
+      now,
+      customerId,
+      user.id,
+      newPaid
     )
   ]);
 
   if (
-    !results[0].meta || results[0].meta.changes !== 1 ||
-    !results[1].meta || results[1].meta.changes !== 1
+    !results[0].meta ||
+    results[0].meta.changes !== 1 ||
+    !results[1].meta ||
+    results[1].meta.changes !== 1
   ) {
     return json({
       success: false,
