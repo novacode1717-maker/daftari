@@ -45,9 +45,13 @@ export default {
       if (method === "POST" && path === "/api/auth/logout") return await logout(request, env);
       if (method === "POST" && path === "/api/auth/forgot-password") return await forgotPassword(request, env);
       if (method === "POST" && path === "/api/auth/reset-password") return await resetPassword(request, env);
-
+if (method === "GET" && path === "/api/profile/me") return await getProfile(request, env);
+if (method === "POST" && path === "/api/profile/update") return await updateProfile(request, env);
+if (method === "POST" && path === "/api/profile/request-phone-change") return await requestPhoneChange(request, env);
+if (method === "POST" && path === "/api/profile/confirm-phone-change") return await confirmPhoneChange(request, env);
       if (method === "GET" && path === "/api/customers") {
         const session = await requireSession(request, env);
+        
         if (session.error) return session.error;
         return await listCustomers(request, env, session.user);
       }
@@ -1095,5 +1099,189 @@ async function addPayment(request, env, user, customerId) {
     message: "تم تسجيل الدفعة بنجاح.",
     paid: newPaid,
     remaining: fromCents(totalCents - toCents(newPaid))
+  }, 200, request);
+}
+
+
+// ==========================================
+// PROFILE ENDPOINTS
+// ==========================================
+
+async function getProfile(request, env) {
+  const session = await requireSession(request, env);
+  if (session.error) return session.error;
+
+  const user = await env.DB.prepare(`
+    SELECT id, owner_name, father_name, shop_name, shop_address, phone, created_at
+    FROM users
+    WHERE id = ?
+    LIMIT 1
+  `).bind(session.user.id).first();
+
+  if (!user) {
+    return json({ success: false, error: "الحساب غير موجود." }, 404, request);
+  }
+
+  return json({
+    success: true,
+    profile: {
+      id: user.id,
+      ownerName: user.owner_name,
+      fatherName: user.father_name,
+      shopName: user.shop_name,
+      shopAddress: user.shop_address,
+      phone: user.phone,
+      createdAt: user.created_at
+    }
+  }, 200, request);
+}
+
+async function updateProfile(request, env) {
+  const session = await requireSession(request, env);
+  if (session.error) return session.error;
+
+  const body = await readBody(request);
+  if (body.error) return json({ success: false, error: body.error }, 400, request);
+
+  const ownerName = cleanText(body.ownerName, 100);
+  const fatherName = cleanText(body.fatherName, 100);
+  const shopName = cleanText(body.shopName, 150);
+  const shopAddress = cleanText(body.shopAddress, 250);
+
+  if (!ownerName || !fatherName || !shopName || !shopAddress) {
+    return json({ success: false, error: "يرجى ملء جميع الحقول." }, 400, request);
+  }
+
+  await env.DB.prepare(`
+    UPDATE users
+    SET owner_name = ?, father_name = ?, shop_name = ?, shop_address = ?
+    WHERE id = ?
+  `).bind(ownerName, fatherName, shopName, shopAddress, session.user.id).run();
+
+  return json({
+    success: true,
+    message: "تم حفظ التعديلات بنجاح.",
+    profile: { ownerName, fatherName, shopName, shopAddress }
+  }, 200, request);
+}
+
+async function requestPhoneChange(request, env) {
+  const session = await requireSession(request, env);
+  if (session.error) return session.error;
+
+  const body = await readBody(request);
+  if (body.error) return json({ success: false, error: body.error }, 400, request);
+
+  const newPhone = cleanText(body.newPhone, 20);
+  if (!newPhone) {
+    return json({ success: false, error: "يرجى إدخال رقم الهاتف الجديد." }, 400, request);
+  }
+
+  const user = await env.DB.prepare(
+    "SELECT id, phone FROM users WHERE id = ? LIMIT 1"
+  ).bind(session.user.id).first();
+
+  if (!user) {
+    return json({ success: false, error: "الحساب غير موجود." }, 404, request);
+  }
+
+  if (user.phone === newPhone) {
+    return json({ success: false, error: "الرقم الجديد مطابق للرقم الحالي." }, 400, request);
+  }
+
+  const existingPhone = await env.DB.prepare(
+    "SELECT id FROM users WHERE phone = ? AND id != ? LIMIT 1"
+  ).bind(newPhone, user.id).first();
+
+  if (existingPhone) {
+    return json({ success: false, error: "الرقم الجديد مستخدم من حساب آخر." }, 409, request);
+  }
+
+  try {
+    const messageId = await sendWevlixOtp(env, user.phone);
+    const expiresAt = expiration(CODE_MINUTES);
+    const now = new Date().toISOString();
+
+    await env.DB.prepare(`
+      INSERT INTO phone_change_requests (user_id, new_phone, message_id, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        new_phone = excluded.new_phone,
+        message_id = excluded.message_id,
+        expires_at = excluded.expires_at,
+        created_at = excluded.created_at
+    `).bind(user.id, newPhone, messageId, expiresAt, now).run();
+
+    return json({
+      success: true,
+      message: "أرسلنا رمز التحقق إلى رقم هاتفك الحالي عبر واتساب.",
+      newPhone,
+      expiresInMinutes: CODE_MINUTES
+    }, 200, request);
+  } catch (error) {
+    console.error("Phone change OTP error:", error);
+    return json({
+      success: false,
+      error: error.message || "تعذر إرسال رمز التحقق. حاول مرة أخرى."
+    }, 500, request);
+  }
+}
+
+async function confirmPhoneChange(request, env) {
+  const session = await requireSession(request, env);
+  if (session.error) return session.error;
+
+  const body = await readBody(request);
+  if (body.error) return json({ success: false, error: body.error }, 400, request);
+
+  const code = String(body.code || "").trim();
+  if (!/^\d{6}$/.test(code)) {
+    return json({ success: false, error: "رمز التحقق يجب أن يكون 6 أرقام." }, 400, request);
+  }
+
+  const pendingReq = await env.DB.prepare(`
+    SELECT new_phone, message_id, expires_at
+    FROM phone_change_requests
+    WHERE user_id = ?
+    LIMIT 1
+  `).bind(session.user.id).first();
+
+  if (!pendingReq) {
+    return json({ success: false, error: "لا يوجد طلب تغيير قيد الانتظار." }, 404, request);
+  }
+
+  if (isExpired(pendingReq.expires_at)) {
+    await env.DB.prepare("DELETE FROM phone_change_requests WHERE user_id = ?").bind(session.user.id).run();
+    return json({ success: false, error: "انتهت صلاحية الرمز. أعد إرسال طلب جديد." }, 400, request);
+  }
+
+  try {
+    const result = await verifyWevlixOtp(env, pendingReq.message_id, code);
+    if (!result.valid) {
+      return json({ success: false, error: result.error || "رمز التحقق غير صحيح." }, 400, request);
+    }
+  } catch (error) {
+    console.error("Phone change verify error:", error);
+    return json({ success: false, error: error.message || "تعذر التحقق من الرمز." }, 500, request);
+  }
+
+  const conflict = await env.DB.prepare(
+    "SELECT id FROM users WHERE phone = ? AND id != ? LIMIT 1"
+  ).bind(pendingReq.new_phone, session.user.id).first();
+
+  if (conflict) {
+    await env.DB.prepare("DELETE FROM phone_change_requests WHERE user_id = ?").bind(session.user.id).run();
+    return json({ success: false, error: "الرقم الجديد أصبح مستخدماً من حساب آخر." }, 409, request);
+  }
+
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET phone = ? WHERE id = ?").bind(pendingReq.new_phone, session.user.id),
+    env.DB.prepare("DELETE FROM phone_change_requests WHERE user_id = ?").bind(session.user.id)
+  ]);
+
+  return json({
+    success: true,
+    message: "تم تغيير رقم الهاتف بنجاح. استخدمه لتسجيل الدخول مستقبلاً.",
+    newPhone: pendingReq.new_phone
   }, 200, request);
 }
