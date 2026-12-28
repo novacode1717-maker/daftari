@@ -6,97 +6,45 @@
 <meta name="theme-color" content="#ffffff">
 <title>دفتري - نظام الأقساط</title>
 <style>
-:root {
-  --bg:#ffffff;
-  --panel:#ffffff;
-  --panel2:#f2f7ff;
-  --blue:#1769d2;
-  --blue-dark:#104b9b;
-  --text:#172b45;
-  --muted:#64748b;
-  --line:#d7e3f2;
-  --danger:#1769d2;
-  --ok:#16845b;
-}
+:root{--bg:#fff;--panel:#fff;--blue:#1769d2;--blue-dark:#104b9b;--text:#172b45;--muted:#64748b;--line:#d7e3f2}
 *{box-sizing:border-box}
-body{
-  margin:0;background:var(--bg);color:var(--text);
-  font-family:Arial,Tahoma,sans-serif;line-height:1.6
-}
-header{
-  background:#fff;border-bottom:2px solid var(--blue);
-  padding:18px 14px;text-align:center
-}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,Tahoma,sans-serif;line-height:1.6}
+header{background:#fff;border-bottom:2px solid var(--blue);padding:18px 14px;text-align:center}
 header h1{margin:0;color:var(--blue);font-size:30px}
 header p{margin:4px 0;color:var(--muted)}
 .container{width:min(100% - 24px,850px);margin:22px auto}
-.card{
-  background:var(--panel);border:1px solid var(--line);
-  border-radius:15px;padding:20px;margin-bottom:16px;
-  box-shadow:0 5px 20px #1769d20d
-}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:20px;margin-bottom:16px;box-shadow:0 5px 20px #1769d20d}
 h2,h3{color:var(--blue);margin-top:0}
 label{display:block;margin-top:12px;color:#243b57;font-size:14px}
-input,textarea{
-  display:block;width:100%;margin-top:6px;padding:13px;
-  border:1px solid #c8d8eb;border-radius:9px;
-  background:#fff;color:#172b45;font-size:16px
-}
+input,textarea{display:block;width:100%;margin-top:6px;padding:13px;border:1px solid #c8d8eb;border-radius:9px;background:#fff;color:#172b45;font-size:16px}
 input::placeholder,textarea::placeholder{color:#8a9bb0}
-input:focus,textarea:focus{
-  outline:2px solid #9bc5ff;border-color:var(--blue)
-}
-button{
-  border:0;border-radius:9px;background:var(--blue);color:#fff;
-  font-size:15px;font-weight:bold;padding:12px 15px;
-  cursor:pointer;margin-top:12px
-}
+input:focus,textarea:focus{outline:2px solid #9bc5ff;border-color:var(--blue)}
+button{border:0;border-radius:9px;background:var(--blue);color:#fff;font-size:15px;font-weight:bold;padding:12px 15px;cursor:pointer;margin-top:12px}
 button:hover{background:var(--blue-dark)}
 button:disabled{opacity:.55;cursor:wait}
-button.secondary{
-  background:#eaf3ff;color:var(--blue-dark);
-  border:1px solid #b9d4f5
-}
+button.secondary{background:#eaf3ff;color:var(--blue-dark);border:1px solid #b9d4f5}
 button.secondary:hover{background:#dcecff}
-button.danger{
-  background:#1769d2;color:#fff
-}
+button.danger{background:#1769d2;color:#fff}
 button.danger:hover{background:#104b9b}
 button.small{padding:8px 11px;font-size:13px}
 .actions{display:flex;gap:8px;flex-wrap:wrap}
 .actions button{flex:1;min-width:110px}
 .hidden{display:none!important}
-.message{
-  margin-top:12px;padding:11px;border-radius:8px;
-  background:#eef5ff;overflow-wrap:anywhere
-}
-.message.error{
-  border:1px solid #9bbce8;color:#174b87;background:#f2f7ff
-}
-.message.success{
-  border:1px solid #9acdb8;color:#176344;background:#f0faf5
-}
+.message{margin-top:12px;padding:11px;border-radius:8px;background:#eef5ff;overflow-wrap:anywhere}
+.message.error{border:1px solid #9bbce8;color:#174b87;background:#f2f7ff}
+.message.success{border:1px solid #9acdb8;color:#176344;background:#f0faf5}
 .muted{color:var(--muted);font-size:14px}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.stat{
-  background:#f5f9ff;border:1px solid var(--line);
-  border-radius:10px;padding:12px;min-width:0
-}
+.stat{background:#f5f9ff;border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0}
 .stat small{display:block;color:var(--muted)}
 .stat strong{display:block;color:var(--blue);overflow-wrap:anywhere}
-.customer{
-  display:flex;justify-content:space-between;align-items:center;
-  gap:12px;padding:13px 0;border-bottom:1px solid var(--line)
-}
+.customer{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid var(--line)}
 .customer:last-child{border-bottom:0}
 .customer h3{margin:0;color:#172b45;font-size:17px}
 .customer p{margin:3px 0 0;color:var(--muted);font-size:14px}
 .customer button{margin:0;white-space:nowrap}
 .detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.detail{
-  padding:12px;background:#f5f9ff;
-  border:1px solid var(--line);border-radius:9px
-}
+.detail{padding:12px;background:#f5f9ff;border:1px solid var(--line);border-radius:9px}
 .detail span{display:block;color:var(--muted);font-size:13px}
 .detail strong{display:block;overflow-wrap:anywhere;color:#172b45}
 .table-wrap{overflow-x:auto}
@@ -104,13 +52,9 @@ table{width:100%;border-collapse:collapse;margin-top:10px}
 th,td{text-align:right;padding:10px;border-bottom:1px solid var(--line);white-space:nowrap}
 th{color:var(--blue);background:#eef5ff}
 .empty{text-align:center;color:var(--muted);padding:20px}
+hr.sep{border:0;border-top:1px solid var(--line);margin:18px 0}
 footer{text-align:center;padding:20px;color:var(--muted);font-size:13px}
-@media(max-width:520px){
-  .stats,.detail-grid{grid-template-columns:1fr}
-  .card{padding:16px}
-  .customer{align-items:flex-start}
-  .customer button{padding:10px}
-}
+@media(max-width:520px){.stats,.detail-grid{grid-template-columns:1fr}.card{padding:16px}.customer{align-items:flex-start}.customer button{padding:10px}}
 </style>
 </head>
 <body>
@@ -151,10 +95,8 @@ footer{text-align:center;padding:20px;color:var(--muted);font-size:13px}
     <input id="shopName" required>
     <label for="shopAddress">عنوان المتجر</label>
     <input id="shopAddress" required>
-    
     <label for="registerPhone">رقم الهاتف (مثال: 07701234567)</label>
     <input id="registerPhone" type="tel" placeholder="07XXXXXXXXX" required>
-    
     <label for="registerPassword">كلمة المرور (6 أحرف على الأقل)</label>
     <input id="registerPassword" type="password" minlength="6" autocomplete="new-password" required>
     <label for="confirmPassword">تأكيد كلمة المرور</label>
@@ -201,6 +143,7 @@ footer{text-align:center;padding:20px;color:var(--muted);font-size:13px}
         <h2 id="welcomeTitle">لوحة التحكم</h2>
         <p class="muted" id="welcomeShop"></p>
       </div>
+      <button type="button" id="settingsButton" class="secondary">⚙️ الإعدادات</button>
       <button type="button" id="logoutButton" class="danger">تسجيل الخروج</button>
     </div>
     <div class="stats">
@@ -271,6 +214,46 @@ footer{text-align:center;padding:20px;color:var(--muted);font-size:13px}
   <div id="dashboardMessage" aria-live="polite"></div>
 </section>
 
+<section id="settingsSection" class="card hidden">
+  <div class="actions">
+    <h2>إعدادات الحساب</h2>
+    <button type="button" id="backToDashboard" class="secondary">رجوع</button>
+  </div>
+
+  <div id="settingsMessage" aria-live="polite"></div>
+
+  <form id="profileForm">
+    <h3>بيانات المتجر</h3>
+    <label for="profileOwnerName">اسم صاحب المتجر</label>
+    <input id="profileOwnerName" required>
+    <label for="profileFatherName">اسم الأب</label>
+    <input id="profileFatherName" required>
+    <label for="profileShopName">اسم المحل أو الشركة</label>
+    <input id="profileShopName" required>
+    <label for="profileShopAddress">عنوان المتجر</label>
+    <input id="profileShopAddress" required>
+    <button type="submit">حفظ التعديلات</button>
+  </form>
+
+  <hr class="sep">
+
+  <h3>تغيير رقم الهاتف</h3>
+  <p class="muted">الرقم الحالي: <strong id="currentPhone">-</strong></p>
+
+  <form id="phoneChangeRequestForm">
+    <label for="newPhone">رقم الهاتف الجديد</label>
+    <input id="newPhone" type="tel" placeholder="07XXXXXXXXX" required>
+    <button type="submit">إرسال رمز التحقق للرقم القديم</button>
+  </form>
+
+  <form id="phoneChangeConfirmForm" class="hidden">
+    <p class="muted">أدخل الرمز المرسل إلى رقمك القديم عبر واتساب.</p>
+    <label for="phoneChangeCode">رمز التحقق</label>
+    <input id="phoneChangeCode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required>
+    <button type="submit">تأكيد تغيير الرقم</button>
+  </form>
+</section>
+
 </main>
 <footer>دفتري - نظام إدارة الأقساط</footer>
 
@@ -279,13 +262,12 @@ footer{text-align:center;padding:20px;color:var(--muted);font-size:13px}
 
 const $ = id => document.getElementById(id);
 
-const forms = [
-  "loginForm","registerForm","verifyForm","forgotForm","resetForm"
-];
+const forms = ["loginForm","registerForm","verifyForm","forgotForm","resetForm"];
 
 let customers = [];
 let currentCustomerId = null;
 let currentCustomer = null;
+let currentProfile = null;
 
 function showForm(id) {
   forms.forEach(formId => $(formId).classList.add("hidden"));
@@ -295,18 +277,18 @@ function showForm(id) {
 
 function showMessage(text, success = false, target = "authMessage") {
   const el = $(target);
+  if (!el) return;
   el.textContent = text;
   el.className = "message " + (success ? "success" : "error");
 }
 
 function money(value) {
-  return (Number(value) || 0).toLocaleString("en-US", {
-    maximumFractionDigits: 2
-  }) + " د.ع";
+  return (Number(value) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 }) + " د.ع";
 }
 
 function showAuth(message = "") {
   $("dashboardSection").classList.add("hidden");
+  $("settingsSection").classList.add("hidden");
   $("authSection").classList.remove("hidden");
   $("headerStatus").textContent = "حسابك التجاري";
   showForm("loginForm");
@@ -315,7 +297,6 @@ function showAuth(message = "") {
 
 async function api(path, options = {}) {
   let response;
-
   try {
     response = await fetch("/api" + path, {
       ...options,
@@ -334,31 +315,23 @@ async function api(path, options = {}) {
 
   if (!response.ok) {
     const error = new Error(result.error || result.message || `خطأ (${response.status})، حاول مرة أخرى.`);
-
-    if (result.needsVerification) {
-      error.needsVerification = true;
-    }
-
+    if (result.needsVerification) error.needsVerification = true;
     if (response.status === 401 && path !== "/auth/login") {
       error.handled = true;
       showAuth("انتهت الجلسة، سجّل الدخول مرة أخرى.");
     }
-
-    throw error; 
+    throw error;
   }
-
   return result;
 }
 
 function post(path, data) {
-  return api(path, {
-    method: "POST",
-    body: JSON.stringify(data)
-  });
+  return api(path, { method: "POST", body: JSON.stringify(data) });
 }
 
 function showDashboard() {
   $("authSection").classList.add("hidden");
+  $("settingsSection").classList.add("hidden");
   $("dashboardSection").classList.remove("hidden");
   $("headerStatus").textContent = "لوحة إدارة متجرك";
 }
@@ -381,7 +354,6 @@ $("authTabs").addEventListener("click", event => {
 $("registerForm").addEventListener("submit", async event => {
   event.preventDefault();
   const password = $("registerPassword").value;
-
   if (password.length < 6) return showMessage("كلمة المرور يجب أن تكون 6 أحرف على الأقل.");
   if (password !== $("confirmPassword").value) return showMessage("كلمتا المرور غير متطابقتين.");
 
@@ -395,7 +367,6 @@ $("registerForm").addEventListener("submit", async event => {
       phone:$("registerPhone").value.trim(),
       password
     });
-
     $("verifyPhone").value = $("registerPhone").value.trim();
     showForm("verifyForm");
     showMessage(result.message || "تم إنشاء الحساب. تحقق من واتساب للحصول على رمز التفعيل.", true);
@@ -414,7 +385,6 @@ $("verifyForm").addEventListener("submit", async event => {
       phone:$("verifyPhone").value.trim(),
       code:$("verifyCode").value.trim()
     });
-
     $("loginPhone").value = $("verifyPhone").value.trim();
     showForm("loginForm");
     showMessage(result.message || "تم التحقق. يمكنك تسجيل الدخول الآن.", true);
@@ -427,9 +397,7 @@ $("verifyForm").addEventListener("submit", async event => {
 
 $("resendCode").addEventListener("click", async () => {
   try {
-    const result = await post("/auth/resend-code", {
-      phone:$("verifyPhone").value.trim()
-    });
+    const result = await post("/auth/resend-code", { phone:$("verifyPhone").value.trim() });
     showMessage(result.message || "تم طلب إعادة إرسال الرمز.", true);
   } catch(error) {
     showMessage(error.message);
@@ -455,9 +423,7 @@ $("loginForm").addEventListener("submit", async event => {
       showForm("verifyForm");
       return showMessage("أدخل رمز التحقق المرسل إلى واتساب.", true);
     }
-    if (!error.handled) {
-      showMessage(error.message);
-    }
+    if (!error.handled) showMessage(error.message);
   } finally {
     setBusy("loginForm", false);
   }
@@ -467,12 +433,8 @@ $("forgotForm").addEventListener("submit", async event => {
   event.preventDefault();
   setBusy("forgotForm", true);
   try {
-    const result = await post("/auth/forgot-password", {
-      phone:$("forgotPhone").value.trim()
-    });
+    const result = await post("/auth/forgot-password", { phone:$("forgotPhone").value.trim() });
     showMessage(result.message || "إذا كان الرقم مسجلاً، فستصلك رسالة واتساب.", true);
-    
-    // الانتقال التلقائي لشاشة إدخال الرمز وكلمة المرور الجديدة
     $("resetPhone").value = $("forgotPhone").value.trim();
     showForm("resetForm");
   } catch(error) {
@@ -484,17 +446,13 @@ $("forgotForm").addEventListener("submit", async event => {
 
 $("resetForm").addEventListener("submit", async event => {
   event.preventDefault();
-
   const password = $("resetPassword").value;
   if (password.length < 6) return showMessage("كلمة المرور يجب أن تكون 6 أحرف على الأقل.");
   if (password !== $("resetConfirm").value) return showMessage("كلمتا المرور غير متطابقتين.");
 
   const phone = $("resetPhone").value.trim();
   const code = $("resetCode").value.trim();
-
-  if (!phone || code.length !== 6) {
-    return showMessage("يرجى إدخال رقم الهاتف ورمز التحقق بشكل صحيح.");
-  }
+  if (!phone || code.length !== 6) return showMessage("يرجى إدخال رقم الهاتف ورمز التحقق بشكل صحيح.");
 
   setBusy("resetForm", true);
   try {
@@ -520,7 +478,6 @@ function updateStats() {
   const count = customers.length;
   const sales = customers.reduce((sum,c) => sum + Number(c.total || 0), 0);
   const remaining = customers.reduce((sum,c) => sum + Math.max(0, Number(c.total || 0) - Number(c.paid || 0)), 0);
-
   $("customerCount").textContent = count;
   $("totalSales").textContent = money(sales);
   $("totalRemaining").textContent = money(remaining);
@@ -529,12 +486,10 @@ function updateStats() {
 function renderCustomers() {
   const list = $("customersList");
   const search = $("customerSearch").value.trim().toLowerCase();
-
   const filtered = customers.filter(c =>
     String(c.name || "").toLowerCase().includes(search) ||
     String(c.phone || "").toLowerCase().includes(search)
   );
-
   list.replaceChildren();
 
   if (!filtered.length) {
@@ -548,23 +503,18 @@ function renderCustomers() {
   filtered.forEach(customer => {
     const row = document.createElement("div");
     row.className = "customer";
-
     const info = document.createElement("div");
     const name = document.createElement("h3");
     name.textContent = customer.name || "بدون اسم";
-
     const detail = document.createElement("p");
     detail.textContent = "الهاتف: " + (customer.phone || "غير مسجل") +
       " | المتبقي: " + money(Number(customer.total || 0) - Number(customer.paid || 0));
-
     info.append(name, detail);
-
     const button = document.createElement("button");
     button.type = "button";
     button.className = "small";
     button.textContent = "التفاصيل";
     button.addEventListener("click", () => openCustomer(customer.id));
-
     row.append(info, button);
     list.appendChild(row);
   });
@@ -585,7 +535,6 @@ $("cancelAddCustomer").addEventListener("click", () => {
 $("customerForm").addEventListener("submit", async event => {
   event.preventDefault();
   setBusy("customerForm", true);
-
   const total = Number($("customerTotal").value);
   const paid = Number($("customerPaid").value);
   const monthly = Number($("customerMonthly").value);
@@ -604,12 +553,10 @@ $("customerForm").addEventListener("submit", async event => {
       purchaseName:$("purchaseName").value.trim(),
       total,paid,monthly
     });
-
     $("customerForm").reset();
     $("customerPaid").value = "0";
     $("customerMonthly").value = "0";
     $("addCustomerSection").classList.add("hidden");
-
     await loadCustomers();
     showMessage("تمت إضافة الزبون بنجاح.", true, "dashboardMessage");
   } catch(error) {
@@ -634,7 +581,6 @@ async function openCustomer(id) {
     const result = await api("/customers/" + encodeURIComponent(id), {method:"GET"});
     currentCustomer = result.customer || result;
     renderCustomerDetails(result.customer || result, result.payments || result.history || []);
-
     $("customerDetailsSection").classList.remove("hidden");
     $("addCustomerSection").classList.add("hidden");
     $("customerDetailsSection").scrollIntoView({behavior:"smooth"});
@@ -646,35 +592,25 @@ async function openCustomer(id) {
 function renderCustomerDetails(c, history) {
   const details = $("customerDetails");
   details.replaceChildren();
-
   const grid = document.createElement("div");
   grid.className = "detail-grid";
-
   const fields = [
-    ["اسم الزبون",c.name],
-    ["رقم الهاتف",c.phone],
-    ["العنوان",c.address],
+    ["اسم الزبون",c.name],["رقم الهاتف",c.phone],["العنوان",c.address],
     ["المادة",c.purchase_name || c.purchaseName],
-    ["المبلغ الكلي",money(c.total)],
-    ["المبلغ المدفوع",money(c.paid)],
+    ["المبلغ الكلي",money(c.total)],["المبلغ المدفوع",money(c.paid)],
     ["المبلغ المتبقي",money(Number(c.total || 0) - Number(c.paid || 0))],
     ["القسط الشهري",money(c.monthly)]
   ];
-
   fields.forEach(([label,value]) => {
     const box = document.createElement("div");
     box.className = "detail";
-
     const span = document.createElement("span");
     span.textContent = label;
-
     const strong = document.createElement("strong");
     strong.textContent = value ?? "-";
-
     box.append(span,strong);
     grid.appendChild(box);
   });
-
   details.appendChild(grid);
   renderPaymentHistory(history);
 }
@@ -682,7 +618,6 @@ function renderCustomerDetails(c, history) {
 function renderPaymentHistory(history) {
   const body = $("paymentHistory");
   body.replaceChildren();
-
   if (!history.length) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
@@ -693,19 +628,14 @@ function renderPaymentHistory(history) {
     body.appendChild(row);
     return;
   }
-
   history.forEach(payment => {
     const row = document.createElement("tr");
-
     const description = document.createElement("td");
     description.textContent = payment.description || "دفعة";
-
     const amount = document.createElement("td");
     amount.textContent = money(Math.abs(Number(payment.amount) || 0));
-
     const date = document.createElement("td");
     date.textContent = payment.created_at || payment.createdAt || "-";
-
     row.append(description,amount,date);
     body.appendChild(row);
   });
@@ -714,23 +644,18 @@ function renderPaymentHistory(history) {
 $("paymentForm").addEventListener("submit", async event => {
   event.preventDefault();
   if (!currentCustomerId) return;
-
   const amount = Number($("paymentAmount").value);
   const remaining = Number(currentCustomer.total || 0) - Number(currentCustomer.paid || 0);
-
   if (amount <= 0 || amount > remaining) {
     showMessage("مبلغ الدفعة غير صحيح أو أكبر من المبلغ المتبقي.", false, "dashboardMessage");
     return;
   }
-
   setBusy("paymentForm", true);
   try {
     await post("/customers/" + encodeURIComponent(currentCustomerId) + "/payments", {amount});
-
     $("paymentForm").reset();
     await loadCustomers();
     await openCustomer(currentCustomerId);
-
     showMessage("تم تسجيل الدفعة بنجاح.", true, "dashboardMessage");
   } catch(error) {
     showMessage(error.message, false, "dashboardMessage");
@@ -746,25 +671,105 @@ $("closeDetails").addEventListener("click", () => {
 });
 
 $("logoutButton").addEventListener("click", async () => {
-  try {
-    await post("/auth/logout", {});
-  } catch(error) {
-    // نرجع إلى واجهة الدخول حتى إذا فشل طلب الخروج.
-  }
-
+  try { await post("/auth/logout", {}); } catch {}
   customers = [];
   currentCustomerId = null;
   currentCustomer = null;
-
+  currentProfile = null;
   $("dashboardSection").classList.add("hidden");
+  $("settingsSection").classList.add("hidden");
   $("authSection").classList.remove("hidden");
   $("loginPassword").value = "";
   showForm("loginForm");
 });
 
+// ===== Settings =====
+
+$("settingsButton").addEventListener("click", () => {
+  $("dashboardSection").classList.add("hidden");
+  $("settingsSection").classList.remove("hidden");
+  $("headerStatus").textContent = "إعدادات الحساب";
+  loadProfile();
+});
+
+$("backToDashboard").addEventListener("click", () => {
+  $("settingsSection").classList.add("hidden");
+  $("dashboardSection").classList.remove("hidden");
+  $("headerStatus").textContent = "لوحة إدارة متجرك";
+});
+
+async function loadProfile() {
+  try {
+    const result = await api("/profile/me", {method:"GET"});
+    currentProfile = result.profile;
+    $("profileOwnerName").value = currentProfile.ownerName || "";
+    $("profileFatherName").value = currentProfile.fatherName || "";
+    $("profileShopName").value = currentProfile.shopName || "";
+    $("profileShopAddress").value = currentProfile.shopAddress || "";
+    $("currentPhone").textContent = currentProfile.phone || "-";
+  } catch(error) {
+    if (!error.handled) showMessage(error.message, false, "settingsMessage");
+  }
+}
+
+$("profileForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  setBusy("profileForm", true);
+  try {
+    const result = await post("/profile/update", {
+      ownerName: $("profileOwnerName").value.trim(),
+      fatherName: $("profileFatherName").value.trim(),
+      shopName: $("profileShopName").value.trim(),
+      shopAddress: $("profileShopAddress").value.trim()
+    });
+    if (currentProfile) currentProfile = { ...currentProfile, ...result.profile };
+    $("welcomeTitle").textContent = "مرحباً " + (result.profile?.ownerName || "بك");
+    $("welcomeShop").textContent = result.profile?.shopName || "إدارة متجرك";
+    showMessage(result.message || "تم حفظ التعديلات.", true, "settingsMessage");
+  } catch(error) {
+    showMessage(error.message, false, "settingsMessage");
+  } finally {
+    setBusy("profileForm", false);
+  }
+});
+
+$("phoneChangeRequestForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  setBusy("phoneChangeRequestForm", true);
+  try {
+    const newPhone = $("newPhone").value.trim();
+    const result = await post("/profile/request-phone-change", { newPhone });
+    $("phoneChangeConfirmForm").classList.remove("hidden");
+    showMessage(result.message || "أرسلنا رمز التحقق إلى رقمك القديم.", true, "settingsMessage");
+  } catch(error) {
+    showMessage(error.message, false, "settingsMessage");
+  } finally {
+    setBusy("phoneChangeRequestForm", false);
+  }
+});
+
+$("phoneChangeConfirmForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  setBusy("phoneChangeConfirmForm", true);
+  try {
+    const code = $("phoneChangeCode").value.trim();
+    const result = await post("/profile/confirm-phone-change", { code });
+    $("currentPhone").textContent = result.newPhone || "-";
+    if (currentProfile) currentProfile.phone = result.newPhone;
+    $("phoneChangeConfirmForm").classList.add("hidden");
+    $("phoneChangeRequestForm").reset();
+    $("phoneChangeConfirmForm").reset();
+    showMessage(result.message || "تم تغيير رقم الهاتف بنجاح.", true, "settingsMessage");
+  } catch(error) {
+    showMessage(error.message, false, "settingsMessage");
+  } finally {
+    setBusy("phoneChangeConfirmForm", false);
+  }
+});
+
 async function initialize() {
   showForm("loginForm");
-
+  $("settingsSection").classList.add("hidden");
   try {
     await loadCustomers();
     showDashboard();
