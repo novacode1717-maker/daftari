@@ -176,11 +176,11 @@ footer{text-align:center;padding:20px;color:var(--muted);font-size:13px}
       <label for="purchaseName">اسم المادة أو السلعة</label>
       <input id="purchaseName" required>
       <label for="customerTotal">المبلغ الكلي</label>
-      <input id="customerTotal" type="number" min="0.01" step="0.01" required>
+     <input id="customerTotal" type="text" inputmode="decimal" placeholder="مثال: 100.000" required>
       <label for="customerPaid">المبلغ المدفوع أولياً</label>
-      <input id="customerPaid" type="number" min="0" step="0.01" value="0" required>
+      <input id="customerPaid" type="text" inputmode="decimal" value="0" required>
       <label for="customerMonthly">القسط الشهري</label>
-      <input id="customerMonthly" type="number" min="0" step="0.01" value="0" required>
+     <input id="customerMonthly" type="text" inputmode="decimal" value="0" required>
       <div class="actions">
         <button type="submit">حفظ الزبون</button>
         <button type="button" id="cancelAddCustomer" class="secondary">إلغاء</button>
@@ -198,7 +198,7 @@ footer{text-align:center;padding:20px;color:var(--muted);font-size:13px}
     <h3>تسجيل دفعة</h3>
     <form id="paymentForm">
       <label for="paymentAmount">مبلغ الدفعة</label>
-      <input id="paymentAmount" type="number" min="0.01" step="0.01" required>
+     <input id="paymentAmount" type="text" inputmode="decimal" placeholder="مثال: 25.000" required>
       <button type="submit">تسجيل الدفعة</button>
     </form>
 
@@ -281,7 +281,47 @@ function showMessage(text, success = false, target = "authMessage") {
   el.textContent = text;
   el.className = "message " + (success ? "success" : "error");
 }
+function formatAmountInput(el) {
+  const oldValue = el.value;
+  const oldCursor = el.selectionStart || oldValue.length;
+  const beforeCursor = oldValue.slice(0, oldCursor);
+  const digitsBefore = beforeCursor.replace(/\./g, "").length;
 
+  let clean = oldValue.replace(/[^\d,]/g, "");
+  const commaIdx = clean.indexOf(",");
+  if (commaIdx !== -1) {
+    clean = clean.slice(0, commaIdx + 1) + clean.slice(commaIdx + 1).replace(/,/g, "");
+  }
+
+  let [intPart, decPart] = clean.split(",");
+  intPart = intPart.replace(/^0+(?=\d)/, "");
+  if (intPart) intPart = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+
+  const formatted = decPart !== undefined ? intPart + "," + decPart : intPart;
+  if (formatted === oldValue) return;
+  el.value = formatted;
+
+  let count = 0, newCursor = formatted.length;
+  for (let i = 0; i < formatted.length; i++) {
+    if (formatted[i] !== ".") {
+      count++;
+      if (count >= digitsBefore) { newCursor = i + 1; break; }
+    }
+  }
+  try { el.setSelectionRange(newCursor, newCursor); } catch(e) {}
+}
+
+function parseAmount(value) {
+  const clean = String(value).replace(/\./g, "").replace(",", ".").trim();
+  if (!clean) return 0;
+  const n = Number(clean);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+["customerTotal", "customerPaid", "customerMonthly", "paymentAmount"].forEach(id => {
+  const el = $(id);
+  if (el) el.addEventListener("input", () => formatAmountInput(el));
+});
 function money(value) {
   return (Number(value) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 }) + " د.ع";
 }
@@ -535,9 +575,9 @@ $("cancelAddCustomer").addEventListener("click", () => {
 $("customerForm").addEventListener("submit", async event => {
   event.preventDefault();
   setBusy("customerForm", true);
-  const total = Number($("customerTotal").value);
-  const paid = Number($("customerPaid").value);
-  const monthly = Number($("customerMonthly").value);
+  const total = parseAmount($("customerTotal").value);
+  const paid = parseAmount($("customerPaid").value);
+  const monthly = parseAmount($("customerMonthly").value);
 
   if (total <= 0 || paid < 0 || paid > total || monthly < 0) {
     showMessage("تأكد من صحة المبالغ المدخلة.", false, "dashboardMessage");
@@ -644,7 +684,7 @@ function renderPaymentHistory(history) {
 $("paymentForm").addEventListener("submit", async event => {
   event.preventDefault();
   if (!currentCustomerId) return;
-  const amount = Number($("paymentAmount").value);
+  const amount = parseAmount($("paymentAmount").value);
   const remaining = Number(currentCustomer.total || 0) - Number(currentCustomer.paid || 0);
   if (amount <= 0 || amount > remaining) {
     showMessage("مبلغ الدفعة غير صحيح أو أكبر من المبلغ المتبقي.", false, "dashboardMessage");
