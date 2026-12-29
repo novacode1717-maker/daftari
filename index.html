@@ -340,6 +340,7 @@ function money(value) {
 function showAuth(message = "") {
   $("dashboardSection").classList.add("hidden");
   $("settingsSection").classList.add("hidden");
+  $("adminSection").classList.add("hidden");
   $("authSection").classList.remove("hidden");
   $("headerStatus").textContent = "حسابك التجاري";
   showForm("loginForm");
@@ -463,7 +464,12 @@ $("loginForm").addEventListener("submit", async event => {
       phone: $("loginPhone").value.trim(),
       password: $("loginPassword").value
     });
-
+currentUser = result.user;
+if (currentUser?.isAdmin) {
+  $("adminButton").classList.remove("hidden");
+} else {
+  $("adminButton").classList.add("hidden");
+}
     await loadCustomers();
     showDashboard();
     $("welcomeTitle").textContent = "مرحباً " + (result.user?.ownerName || "بك");
@@ -727,6 +733,9 @@ $("logoutButton").addEventListener("click", async () => {
   currentCustomerId = null;
   currentCustomer = null;
   currentProfile = null;
+  $("adminSection").classList.add("hidden");
+$("adminButton").classList.add("hidden");
+currentUser = null;
   $("dashboardSection").classList.add("hidden");
   $("settingsSection").classList.add("hidden");
   $("authSection").classList.remove("hidden");
