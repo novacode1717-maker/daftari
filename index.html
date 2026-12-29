@@ -147,6 +147,7 @@ footer{text-align:center;padding:20px;color:var(--muted);font-size:13px}
       <button type="button" id="adminButton" class="secondary hidden">🛡️ الإدارة</button>
       <button type="button" id="logoutButton" class="danger">تسجيل الخروج</button>
     </div>
+    <div id="subscriptionBanner"></div>
     <div class="stats">
       <div class="stat"><small>عدد الزبائن</small><strong id="customerCount">0</strong></div>
       <div class="stat"><small>إجمالي المبيعات</small><strong id="totalSales">0 د.ع</strong></div>
@@ -263,6 +264,23 @@ footer{text-align:center;padding:20px;color:var(--muted);font-size:13px}
   <div id="adminMessage" aria-live="polite"></div>
   <div id="adminContent"></div>
 </section>
+  <section id="renewalSection" class="card hidden">
+  <div class="actions">
+    <h2>⚠️ انتهى اشتراكك</h2>
+    <button type="button" id="logoutFromRenewal" class="secondary">تسجيل الخروج</button>
+  </div>
+  <div id="renewalMessage" aria-live="polite"></div>
+  <div id="renewalInfo"></div>
+
+  <form id="renewalForm">
+    <h3>إرسال طلب تجديد</h3>
+    <label for="depositRef">رقم هوية الإيداع (من رسالة زين كاش)</label>
+    <input id="depositRef" placeholder="مثال: 987654321" required>
+    <label for="depositAmount">المبلغ المحوّل</label>
+    <input id="depositAmount" type="text" inputmode="decimal" placeholder="10000" required>
+    <button type="submit">إرسال الطلب</button>
+  </form>
+</section>
   
 </main>
 <footer>دفتري - نظام إدارة الأقساط</footer>
@@ -279,7 +297,8 @@ let currentCustomerId = null;
 let currentCustomer = null;
 let currentProfile = null;
 let currentUser = null;
-
+let currentSubscription = null;
+  
 function showForm(id) {
   forms.forEach(formId => $(formId).classList.add("hidden"));
   $(id).classList.remove("hidden");
@@ -340,6 +359,7 @@ function money(value) {
 function showAuth(message = "") {
   $("dashboardSection").classList.add("hidden");
   $("settingsSection").classList.add("hidden");
+  $("renewalSection").classList.add("hidden");
   $("adminSection").classList.add("hidden");
   $("authSection").classList.remove("hidden");
   $("headerStatus").textContent = "حسابك التجاري";
@@ -470,8 +490,7 @@ if (currentUser?.isAdmin) {
 } else {
   $("adminButton").classList.add("hidden");
 }
-    await loadCustomers();
-    showDashboard();
+   await afterLogin();
     $("welcomeTitle").textContent = "مرحباً " + (result.user?.ownerName || "بك");
     $("welcomeShop").textContent = result.user?.shopName || "إدارة متجرك";
   } catch(error) {
@@ -736,6 +755,8 @@ $("logoutButton").addEventListener("click", async () => {
   $("adminSection").classList.add("hidden");
 $("adminButton").classList.add("hidden");
 currentUser = null;
+  $("renewalSection").classList.add("hidden");
+currentSubscription = null;
   $("dashboardSection").classList.add("hidden");
   $("settingsSection").classList.add("hidden");
   $("authSection").classList.remove("hidden");
@@ -827,14 +848,135 @@ $("phoneChangeConfirmForm").addEventListener("submit", async event => {
   }
 });
 
+  // ===== Subscription UI =====
+
+function renderSubscriptionBanner(sub) {
+  const el = $("subscriptionBanner");
+  if (!el) return;
+  el.replaceChildren();
+  if (!sub) return;
+  if (currentUser?.isAdmin) return;
+
+  const div = document.createElement("div");
+  div.style.cssText = "padding:12px 14px;border-radius:10px;margin:12px 0;font-weight:bold;font-size:14px;text-align:center;";
+
+  if (sub.effectiveStatus === "trial") {
+    div.style.background = "#eef5ff";
+    div.style.color = "#1769d2";
+    div.style.border = "1px solid #b9d4f5";
+    div.textContent = "🎁 تجربة مجانية — تبقى " + sub.daysLeft + " يوم";
+  } else if (sub.effectiveStatus === "active") {
+    div.style.background = "#f0faf5";
+    div.style.color = "#176344";
+    div.style.border = "1px solid #9acdb8";
+    div.textContent = "✅ اشتراكك نشط — ينتهي في " + sub.expiresAt.slice(0,10);
+  } else if (sub.expired) {
+    div.style.background = "#fff8ec";
+    div.style.color = "#8a5a00";
+    div.style.border = "1px solid #f0c080";
+    div.textContent = "⚠️ انتهى اشتراكك — يرجى التجديد";
+  }
+  el.appendChild(div);
+}
+
+function showRenewal(sub, latestReq, pricing, paymentInfo) {
+  $("dashboardSection").classList.add("hidden");
+  $("settingsSection").classList.add("hidden");
+  $("adminSection").classList.add("hidden");
+  $("authSection").classList.add("hidden");
+  $("renewalSection").classList.remove("hidden");
+  $("headerStatus").textContent = "تجديد الاشتراك";
+
+  const info = $("renewalInfo");
+  info.innerHTML =
+    '<div style="padding:14px;background:#f5f9ff;border:1px solid #d7e3f2;border-radius:10px;margin-top:12px">' +
+      '<p style="margin:0 0 8px"><strong>طريقة الدفع:</strong> ' + paymentInfo.method + '</p>' +
+      '<p style="margin:0 0 8px"><strong>رقم الحساب:</strong> <span style="font-size:18px;color:#1769d2;font-weight:bold">' + paymentInfo.accountNumber + '</span></p>' +
+      '<p style="margin:0 0 8px"><strong>اسم صاحب الحساب:</strong> ' + paymentInfo.accountName + '</p>' +
+      '<p style="margin:0 0 8px"><strong>المبلغ:</strong> ' + money(pricing.monthlyPrice) + ' لمدة ' + pricing.monthlyDays + ' يوم</p>' +
+      '<hr style="border:0;border-top:1px solid #d7e3f2;margin:12px 0">' +
+      '<p style="margin:0;font-size:13px;color:#64748b">' +
+        '1️⃣ حوّل ' + money(pricing.monthlyPrice) + ' إلى الرقم ' + paymentInfo.accountNumber + ' عبر ' + paymentInfo.method + '.<br>' +
+        '2️⃣ بعد التحويل، تصلك رسالة فيها "رقم هوية الإيداع".<br>' +
+        '3️⃣ أدخل الرقم والمبلغ أدناه واضغط إرسال الطلب.<br>' +
+        '4️⃣ سيتم التفعيل خلال 24 ساعة كحد أقصى.' +
+      '</p>' +
+    '</div>';
+
+  const msgBox = $("renewalMessage");
+  const form = $("renewalForm");
+
+  if (latestReq && latestReq.status === "pending") {
+    msgBox.innerHTML = '<div class="message" style="background:#fff8ec;color:#8a5a00;border:1px solid #f0c080">⏳ لديك طلب قيد المراجعة (رقم الإيداع: ' + latestReq.deposit_ref + ')</div>';
+    form.classList.add("hidden");
+  } else if (latestReq && latestReq.status === "rejected") {
+    msgBox.innerHTML = '<div class="message error">❌ تم رفض طلبك السابق.' + (latestReq.admin_notes ? ' السبب: ' + latestReq.admin_notes : '') + '<br>يمكنك إرسال طلب جديد.</div>';
+    form.classList.remove("hidden");
+  } else {
+    msgBox.innerHTML = "";
+    form.classList.remove("hidden");
+  }
+}
+
+async function afterLogin() {
+  try {
+    const statusRes = await api("/subscription/status", {method:"GET"});
+    currentSubscription = statusRes.subscription;
+
+    if (currentSubscription.expired && !statusRes.isAdmin) {
+      showRenewal(currentSubscription, statusRes.latestRequest, statusRes.pricing, statusRes.paymentInfo);
+      return;
+    }
+
+    renderSubscriptionBanner(currentSubscription);
+    await loadCustomers();
+    showDashboard();
+  } catch(error) {
+    showAuth();
+  }
+}
+
+$("renewalForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  setBusy("renewalForm", true);
+  try {
+    const depositRef = $("depositRef").value.trim();
+    const amount = parseAmount($("depositAmount").value);
+
+    const result = await post("/subscription/submit-deposit", { depositRef, amount });
+    showMessage(result.message || "تم إرسال الطلب.", true, "renewalMessage");
+    $("renewalForm").reset();
+    $("renewalForm").classList.add("hidden");
+  } catch(error) {
+    showMessage(error.message, false, "renewalMessage");
+  } finally {
+    setBusy("renewalForm", false);
+  }
+});
+
+$("logoutFromRenewal").addEventListener("click", async () => {
+  try { await post("/auth/logout", {}); } catch {}
+  currentSubscription = null;
+  customers = [];
+  $("loginPassword").value = "";
+  showAuth();
+});
+
 async function initialize() {
   showForm("loginForm");
   $("settingsSection").classList.add("hidden");
+  $("adminSection").classList.add("hidden");
+  $("renewalSection").classList.add("hidden");
+  $("adminButton").classList.add("hidden");
   try {
-    await loadCustomers();
-    showDashboard();
-    $("welcomeTitle").textContent = "مرحباً بك";
-    $("welcomeShop").textContent = "إدارة متجرك";
+    const me = await api("/auth/me", {method:"GET"});
+    currentUser = me.user;
+    if (currentUser?.isAdmin) {
+      $("adminButton").classList.remove("hidden");
+    }
+    await afterLogin();
+    $("welcomeTitle").textContent = "مرحباً " + (currentUser?.ownerName || "بك");
+    $("welcomeShop").textContent = currentUser?.shopName || "إدارة متجرك";
   } catch(error) {
     showAuth();
   }
