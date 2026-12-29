@@ -17,6 +17,17 @@ function isAdminPhone(phone) {
   return ADMIN_PHONES.some(p => p.replace(/\D/g, "") === digits);
 }
 
+// ===== Subscription config =====
+const TRIAL_DAYS = 7;
+const SUBSCRIPTION_DAYS = 30;
+const SUBSCRIPTION_PRICE = 10000;
+
+const PAYMENT_INFO = {
+  method: "زين كاش",
+  accountNumber: "07812684562",
+  accountName: "FADIL ABBUD"
+};
+
 const corsHeaders = {
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
@@ -68,6 +79,10 @@ export default {
       const adminStoreMatch = path.match(/^\/api\/admin\/stores\/([^/]+)$/);
       if (method === "GET" && adminStoreMatch) return await adminGetStore(request, env, adminStoreMatch[1]);
 
+// ===== Subscription =====
+if (method === "GET" && path === "/api/subscription/status") return await getSubscriptionStatus(request, env);
+if (method === "POST" && path === "/api/subscription/submit-deposit") return await submitDeposit(request, env);
+      
       if (method === "GET" && path === "/api/customers") {
         const session = await requireSession(request, env);
         if (session.error) return session.error;
@@ -75,14 +90,14 @@ export default {
       }
 
       if (method === "POST" && path === "/api/customers") {
-        const session = await requireSession(request, env);
+        const session = await requireActiveSubscription(request, env);
         if (session.error) return session.error;
         return await createCustomer(request, env, session.user);
       }
 
       const paymentMatch = path.match(/^\/api\/customers\/([^/]+)\/payments$/);
       if (method === "POST" && paymentMatch) {
-        const session = await requireSession(request, env);
+        const session = await requireActiveSubscription(request, env);
         if (session.error) return session.error;
         return await addPayment(request, env, session.user, paymentMatch[1]);
       }
@@ -1399,4 +1414,131 @@ async function adminGetStore(request, env, storeId) {
   }));
 
   return json({ success: true, store, customers, history }, 200, request);
+}
+
+
+// ==========================================
+// SUBSCRIPTION
+// ==========================================
+
+async function ensureSubscription(env, userId) {
+  const existing = await env.DB.prepare(
+    "SELECT * FROM subscriptions WHERE user_id = ? LIMIT 1"
+  ).bind(userId).first();
+
+  if (existing) return existing;
+
+  const now = new Date().toISOString();
+  const expiresAt = expiration(TRIAL_DAYS * 24 * 60);
+
+  await env.DB.prepare(`
+    INSERT OR IGNORE INTO subscriptions (user_id, status, plan, started_at, expires_at, updated_at)
+    VALUES (?, 'trial', 'trial', ?, ?, ?)
+  `).bind(userId, now, expiresAt, now).run();
+
+  return await env.DB.prepare(
+    "SELECT * FROM subscriptions WHERE user_id = ? LIMIT 1"
+  ).bind(userId).first();
+}
+
+async function checkSubscription(env, userId) {
+  const sub = await ensureSubscription(env, userId);
+  const expired = isExpired(sub.expires_at);
+  const daysLeft = Math.max(0, Math.ceil((Date.parse(sub.expires_at) - Date.now()) / (1000 * 60 * 60 * 24)));
+
+  return {
+    status: sub.status,
+    plan: sub.plan,
+    startedAt: sub.started_at,
+    expiresAt: sub.expires_at,
+    expired,
+    daysLeft,
+    effectiveStatus: expired ? "expired" : sub.status
+  };
+}
+
+async function requireActiveSubscription(request, env) {
+  const session = await requireSession(request, env);
+  if (session.error) return session;
+
+  if (session.user.isAdmin) return session;
+
+  const sub = await checkSubscription(env, session.user.id);
+  if (sub.expired) {
+    return {
+      error: json({
+        success: false,
+        error: "انتهى اشتراكك. يرجى التجديد للمتابعة.",
+        needsRenewal: true,
+        subscription: sub
+      }, 402, request)
+    };
+  }
+
+  return session;
+}
+
+async function getSubscriptionStatus(request, env) {
+  const session = await requireSession(request, env);
+  if (session.error) return session.error;
+
+  const sub = await checkSubscription(env, session.user.id);
+
+  const latestReq = await env.DB.prepare(`
+    SELECT id, deposit_ref, amount, status, created_at, reviewed_at, admin_notes
+    FROM subscription_requests
+    WHERE user_id = ?
+    ORDER BY created_at DESC
+    LIMIT 1
+  `).bind(session.user.id).first();
+
+  return json({
+    success: true,
+    subscription: sub,
+    isAdmin: session.user.isAdmin,
+    latestRequest: latestReq || null,
+    pricing: {
+      monthlyPrice: SUBSCRIPTION_PRICE,
+      monthlyDays: SUBSCRIPTION_DAYS,
+      trialDays: TRIAL_DAYS
+    },
+    paymentInfo: PAYMENT_INFO
+  }, 200, request);
+}
+
+async function submitDeposit(request, env) {
+  const session = await requireSession(request, env);
+  if (session.error) return session.error;
+
+  const body = await readBody(request);
+  if (body.error) return json({ success: false, error: body.error }, 400, request);
+
+  const depositRef = cleanText(body.depositRef, 200);
+  const amount = Number(body.amount);
+
+  if (!depositRef || !Number.isFinite(amount) || amount <= 0) {
+    return json({ success: false, error: "يرجى إدخال رقم هوية الإيداع والمبلغ." }, 400, request);
+  }
+
+  const pending = await env.DB.prepare(
+    "SELECT id FROM subscription_requests WHERE user_id = ? AND status = 'pending' LIMIT 1"
+  ).bind(session.user.id).first();
+
+  if (pending) {
+    return json({ success: false, error: "لديك طلب قيد المراجعة. يرجى الانتظار." }, 409, request);
+  }
+
+  const requestId = randomHex(16);
+  const now = new Date().toISOString();
+
+  await env.DB.prepare(`
+    INSERT INTO subscription_requests (id, user_id, deposit_ref, amount, plan_days, status, created_at)
+    VALUES (?, ?, ?, ?, ?, 'pending', ?)
+  `).bind(requestId, session.user.id, depositRef, Math.round(amount), SUBSCRIPTION_DAYS, now).run();
+
+  return json({
+    success: true,
+    message: "تم إرسال طلب التجديد. سيتم مراجعته خلال 24 ساعة.",
+    requestId
+  }, 201, request);
 }
