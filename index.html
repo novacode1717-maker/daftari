@@ -144,6 +144,7 @@ footer{text-align:center;padding:20px;color:var(--muted);font-size:13px}
         <p class="muted" id="welcomeShop"></p>
       </div>
       <button type="button" id="settingsButton" class="secondary">⚙️ الإعدادات</button>
+      <button type="button" id="adminButton" class="secondary hidden">🛡️ الإدارة</button>
       <button type="button" id="logoutButton" class="danger">تسجيل الخروج</button>
     </div>
     <div class="stats">
@@ -254,6 +255,15 @@ footer{text-align:center;padding:20px;color:var(--muted);font-size:13px}
   </form>
 </section>
 
+  <section id="adminSection" class="card hidden">
+  <div class="actions">
+    <h2>🛡️ لوحة الإدارة</h2>
+    <button type="button" id="adminBack" class="secondary">رجوع</button>
+  </div>
+  <div id="adminMessage" aria-live="polite"></div>
+  <div id="adminContent"></div>
+</section>
+  
 </main>
 <footer>دفتري - نظام إدارة الأقساط</footer>
 
@@ -268,6 +278,7 @@ let customers = [];
 let currentCustomerId = null;
 let currentCustomer = null;
 let currentProfile = null;
+let currentUser = null;
 
 function showForm(id) {
   forms.forEach(formId => $(formId).classList.add("hidden"));
