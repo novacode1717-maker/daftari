@@ -1,10 +1,21 @@
 /*
- * Daftari - Cloudflare Workers + D1 + Wevlix OTP
+ * Daftari - Cloudflare Workers + D1 + Wevlix OTP + Admin Panel
  */
 const SESSION_DAYS = 7;
 const CODE_MINUTES = 10;
 const RESET_MINUTES = 30;
 const PASSWORD_ITERATIONS = 100000;
+
+// ===== Admin phones (يقدروا يشوفون كل المتاجر) =====
+const ADMIN_PHONES = [
+  "07852135013",
+  "9647852135013"
+];
+
+function isAdminPhone(phone) {
+  const digits = String(phone || "").replace(/\D/g, "");
+  return ADMIN_PHONES.some(p => p.replace(/\D/g, "") === digits);
+}
 
 const corsHeaders = {
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -45,10 +56,18 @@ export default {
       if (method === "POST" && path === "/api/auth/logout") return await logout(request, env);
       if (method === "POST" && path === "/api/auth/forgot-password") return await forgotPassword(request, env);
       if (method === "POST" && path === "/api/auth/reset-password") return await resetPassword(request, env);
-if (method === "GET" && path === "/api/profile/me") return await getProfile(request, env);
-if (method === "POST" && path === "/api/profile/update") return await updateProfile(request, env);
-if (method === "POST" && path === "/api/profile/request-phone-change") return await requestPhoneChange(request, env);
-if (method === "POST" && path === "/api/profile/confirm-phone-change") return await confirmPhoneChange(request, env);
+      if (method === "GET" && path === "/api/auth/me") return await authMe(request, env);
+
+      if (method === "GET" && path === "/api/profile/me") return await getProfile(request, env);
+      if (method === "POST" && path === "/api/profile/update") return await updateProfile(request, env);
+      if (method === "POST" && path === "/api/profile/request-phone-change") return await requestPhoneChange(request, env);
+      if (method === "POST" && path === "/api/profile/confirm-phone-change") return await confirmPhoneChange(request, env);
+
+      // ===== Admin =====
+      if (method === "GET" && path === "/api/admin/stores") return await adminListStores(request, env);
+      const adminStoreMatch = path.match(/^\/api\/admin\/stores\/([^/]+)$/);
+      if (method === "GET" && adminStoreMatch) return await adminGetStore(request, env, adminStoreMatch[1]);
+
       if (method === "GET" && path === "/api/customers") {
         const session = await requireSession(request, env);
         if (session.error) return session.error;
@@ -441,7 +460,8 @@ async function createSession(request, env, user) {
         fatherName: user.father_name,
         shopName: user.shop_name,
         shopAddress: user.shop_address,
-        phone: user.phone
+        phone: user.phone,
+        isAdmin: isAdminPhone(user.phone)
       }
     },
     200,
@@ -491,9 +511,20 @@ async function requireSession(request, env) {
       fatherName: result.father_name,
       shopName: result.shop_name,
       shopAddress: result.shop_address,
-      phone: result.phone
+      phone: result.phone,
+      isAdmin: isAdminPhone(result.phone)
     }
   };
+}
+
+// ==========================================
+// AUTH - ME
+// ==========================================
+
+async function authMe(request, env) {
+  const session = await requireSession(request, env);
+  if (session.error) return session.error;
+  return json({ success: true, user: session.user }, 200, request);
 }
 
 // ==========================================
@@ -1101,7 +1132,6 @@ async function addPayment(request, env, user, customerId) {
   }, 200, request);
 }
 
-
 // ==========================================
 // PROFILE ENDPOINTS
 // ==========================================
@@ -1283,4 +1313,90 @@ async function confirmPhoneChange(request, env) {
     message: "تم تغيير رقم الهاتف بنجاح. استخدمه لتسجيل الدخول مستقبلاً.",
     newPhone: pendingReq.new_phone
   }, 200, request);
+}
+
+// ==========================================
+// ADMIN - STORES
+// ==========================================
+
+async function adminListStores(request, env) {
+  const session = await requireSession(request, env);
+  if (session.error) return session.error;
+
+  if (!session.user.isAdmin) {
+    return json({ success: false, error: "غير مصرح." }, 403, request);
+  }
+
+  const result = await env.DB.prepare(`
+    SELECT
+      u.id, u.owner_name, u.father_name, u.shop_name, u.shop_address, u.phone, u.created_at,
+      COUNT(c.id) AS customer_count,
+      COALESCE(SUM(c.total), 0) AS total_sales,
+      COALESCE(SUM(c.paid), 0) AS total_paid
+    FROM users u
+    LEFT JOIN customers c ON c.user_id = u.id
+    GROUP BY u.id
+    ORDER BY u.created_at DESC
+  `).all();
+
+  const stores = (result.results || []).map(s => ({
+    ...s,
+    customer_count: Number(s.customer_count || 0),
+    total_sales: Number(s.total_sales || 0),
+    total_paid: Number(s.total_paid || 0),
+    total_remaining: Number(s.total_sales || 0) - Number(s.total_paid || 0)
+  }));
+
+  return json({ success: true, stores }, 200, request);
+}
+
+async function adminGetStore(request, env, storeId) {
+  const session = await requireSession(request, env);
+  if (session.error) return session.error;
+
+  if (!session.user.isAdmin) {
+    return json({ success: false, error: "غير مصرح." }, 403, request);
+  }
+
+  const store = await env.DB.prepare(`
+    SELECT id, owner_name, father_name, shop_name, shop_address, phone, created_at
+    FROM users WHERE id = ? LIMIT 1
+  `).bind(storeId).first();
+
+  if (!store) {
+    return json({ success: false, error: "المتجر غير موجود." }, 404, request);
+  }
+
+  const customersResult = await env.DB.prepare(`
+    SELECT id, name, phone, address, purchase_name, total, paid, monthly, created_at
+    FROM customers
+    WHERE user_id = ?
+    ORDER BY created_at DESC
+  `).bind(storeId).all();
+
+  const customers = (customersResult.results || []).map(c => ({
+    ...c,
+    total: Number(c.total),
+    paid: Number(c.paid),
+    monthly: Number(c.monthly),
+    remaining: Number(c.total) - Number(c.paid)
+  }));
+
+  const historyResult = await env.DB.prepare(`
+    SELECT
+      ph.id, ph.description, ph.amount, ph.created_at,
+      c.name AS customer_name
+    FROM payment_history ph
+    JOIN customers c ON c.id = ph.customer_id
+    WHERE ph.user_id = ?
+    ORDER BY ph.created_at DESC
+    LIMIT 100
+  `).bind(storeId).all();
+
+  const history = (historyResult.results || []).map(h => ({
+    ...h,
+    amount: Number(h.amount)
+  }));
+
+  return json({ success: true, store, customers, history }, 200, request);
 }
