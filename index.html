@@ -1117,6 +1117,185 @@ async function rejectRenewalRequest(requestId, btn) {
   }
 }
 
+  // ===== Admin Panel: Stores =====
+
+$("adminButton").addEventListener("click", () => {
+  $("dashboardSection").classList.add("hidden");
+  $("settingsSection").classList.add("hidden");
+  $("adminSection").classList.remove("hidden");
+  $("adminRequestsSection").classList.add("hidden");
+  $("headerStatus").textContent = "لوحة الإدارة";
+  loadAdminStores();
+});
+
+$("adminBack").addEventListener("click", () => {
+  $("adminSection").classList.add("hidden");
+  $("dashboardSection").classList.remove("hidden");
+  $("headerStatus").textContent = "لوحة إدارة متجرك";
+});
+
+async function loadAdminStores() {
+  const content = $("adminContent");
+  content.replaceChildren();
+  content.innerHTML = '<p class="muted">جاري التحميل...</p>';
+  $("adminMessage").textContent = "";
+
+  try {
+    const result = await api("/admin/stores", {method:"GET"});
+    renderAdminStores(result.stores || []);
+  } catch(error) {
+    showMessage(error.message, false, "adminMessage");
+    content.replaceChildren();
+  }
+}
+
+function renderAdminStores(stores) {
+  const content = $("adminContent");
+  content.replaceChildren();
+
+  if (!stores.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = "لا توجد متاجر مسجلة.";
+    content.appendChild(empty);
+    return;
+  }
+
+  stores.forEach(store => {
+    const row = document.createElement("div");
+    row.className = "customer";
+
+    const info = document.createElement("div");
+    const name = document.createElement("h3");
+    name.textContent = store.shop_name || "بدون اسم";
+
+    const detail = document.createElement("p");
+    detail.textContent =
+      "👤 " + (store.owner_name || "-") +
+      " | 📞 " + (store.phone || "-") +
+      " | 👥 " + store.customer_count + " زبون" +
+      " | 💰 " + money(store.total_sales);
+
+    info.append(name, detail);
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "small";
+    button.textContent = "عرض التفاصيل";
+    button.addEventListener("click", () => openAdminStore(store.id));
+
+    row.append(info, button);
+    content.appendChild(row);
+  });
+}
+
+async function openAdminStore(storeId) {
+  const content = $("adminContent");
+  content.innerHTML = '<p class="muted">جاري التحميل...</p>';
+  $("adminMessage").textContent = "";
+
+  try {
+    const result = await api("/admin/stores/" + encodeURIComponent(storeId), {method:"GET"});
+    renderAdminStoreDetails(result.store, result.customers || [], result.history || []);
+  } catch(error) {
+    showMessage(error.message, false, "adminMessage");
+    content.replaceChildren();
+  }
+}
+
+function renderAdminStoreDetails(store, customers, history) {
+  const content = $("adminContent");
+  content.replaceChildren();
+
+  const backBtn = document.createElement("button");
+  backBtn.type = "button";
+  backBtn.className = "secondary";
+  backBtn.textContent = "← رجوع لقائمة المتاجر";
+  backBtn.addEventListener("click", () => loadAdminStores());
+  content.appendChild(backBtn);
+
+  const storeCard = document.createElement("div");
+  storeCard.className = "sub-box";
+  storeCard.style.marginTop = "12px";
+
+  const totalSales = customers.reduce((s,c) => s + Number(c.total || 0), 0);
+  const totalPaid = customers.reduce((s,c) => s + Number(c.paid || 0), 0);
+
+  storeCard.innerHTML =
+    '<h3 style="margin-top:0">' + (store.shop_name || "-") + '</h3>' +
+    '<p class="muted" style="margin:4px 0">' +
+      '👤 ' + (store.owner_name || "-") + ' ' + (store.father_name || "") + '<br>' +
+      '📞 ' + (store.phone || "-") + '<br>' +
+      '📍 ' + (store.shop_address || "-") +
+    '</p>' +
+    '<div class="stats" style="margin-top:12px">' +
+      '<div class="stat"><small>عدد الزبائن</small><strong>' + customers.length + '</strong></div>' +
+      '<div class="stat"><small>إجمالي المبيعات</small><strong>' + money(totalSales) + '</strong></div>' +
+      '<div class="stat"><small>المدفوع</small><strong>' + money(totalPaid) + '</strong></div>' +
+    '</div>' +
+    '<div class="stat" style="margin-top:8px"><small>المتبقي</small><strong>' + money(totalSales - totalPaid) + '</strong></div>';
+
+  content.appendChild(storeCard);
+
+  const custHeader = document.createElement("h3");
+  custHeader.textContent = "👥 الزبائن (" + customers.length + ")";
+  custHeader.style.marginTop = "18px";
+  content.appendChild(custHeader);
+
+  if (!customers.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = "لا يوجد زبائن.";
+    content.appendChild(empty);
+  } else {
+    customers.forEach(c => {
+      const row = document.createElement("div");
+      row.className = "customer";
+
+      const info = document.createElement("div");
+      const name = document.createElement("h3");
+      name.textContent = c.name || "بدون اسم";
+
+      const detail = document.createElement("p");
+      detail.textContent =
+        "📞 " + (c.phone || "-") +
+        " | المبلغ: " + money(c.total) +
+        " | المدفوع: " + money(c.paid) +
+        " | المتبقي: " + money(c.remaining);
+
+      info.append(name, detail);
+      row.append(info);
+      content.appendChild(row);
+    });
+  }
+
+  if (history.length) {
+    const histHeader = document.createElement("h3");
+    histHeader.textContent = "💰 آخر الحركات (" + history.length + ")";
+    histHeader.style.marginTop = "18px";
+    content.appendChild(histHeader);
+
+    const tableWrap = document.createElement("div");
+    tableWrap.className = "table-wrap";
+    const table = document.createElement("table");
+    table.innerHTML = '<thead><tr><th>الزبون</th><th>الحركة</th><th>المبلغ</th><th>التاريخ</th></tr></thead><tbody></tbody>';
+    const tbody = table.querySelector("tbody");
+
+    history.forEach(h => {
+      const tr = document.createElement("tr");
+      const c1 = document.createElement("td"); c1.textContent = h.customer_name || "-";
+      const c2 = document.createElement("td"); c2.textContent = h.description || "-";
+      const c3 = document.createElement("td"); c3.textContent = money(Math.abs(h.amount));
+      const c4 = document.createElement("td"); c4.textContent = h.created_at || "-";
+      tr.append(c1, c2, c3, c4);
+      tbody.appendChild(tr);
+    });
+
+    tableWrap.appendChild(table);
+    content.appendChild(tableWrap);
+  }
+}
+
 async function initialize() {
   showForm("loginForm");
   $("settingsSection").classList.add("hidden");
