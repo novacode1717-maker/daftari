@@ -83,6 +83,12 @@ export default {
 if (method === "GET" && path === "/api/subscription/status") return await getSubscriptionStatus(request, env);
 if (method === "POST" && path === "/api/subscription/submit-deposit") return await submitDeposit(request, env);
       
+      // ===== Admin: Subscription Requests =====
+      if (method === "GET" && path === "/api/admin/subscription-requests") return await adminListSubscriptionRequests(request, env);
+      const approveMatch = path.match(/^\/api\/admin\/subscription-requests\/([^/]+)\/approve$/);
+      if (method === "POST" && approveMatch) return await adminApproveRequest(request, env, approveMatch[1]);
+      const rejectMatch = path.match(/^\/api\/admin\/subscription-requests\/([^/]+)\/reject$/);
+      if (method === "POST" && rejectMatch) return await adminRejectRequest(request, env, rejectMatch[1]);
       if (method === "GET" && path === "/api/customers") {
         const session = await requireSession(request, env);
         if (session.error) return session.error;
@@ -1541,4 +1547,148 @@ async function submitDeposit(request, env) {
     message: "تم إرسال طلب التجديد. سيتم مراجعته خلال 24 ساعة.",
     requestId
   }, 201, request);
+}
+
+
+// ==========================================
+// ADMIN - SUBSCRIPTION REQUESTS
+// ==========================================
+
+async function adminListSubscriptionRequests(request, env) {
+  const session = await requireSession(request, env);
+  if (session.error) return session.error;
+
+  if (!session.user.isAdmin) {
+    return json({ success: false, error: "غير مصرح." }, 403, request);
+  }
+
+  const pendingResult = await env.DB.prepare(`
+    SELECT r.id, r.user_id, r.deposit_ref, r.amount, r.plan_days, r.created_at,
+           u.shop_name, u.phone, u.owner_name
+    FROM subscription_requests r
+    JOIN users u ON u.id = r.user_id
+    WHERE r.status = 'pending'
+    ORDER BY r.created_at DESC
+  `).all();
+
+  const recentResult = await env.DB.prepare(`
+    SELECT r.id, r.user_id, r.deposit_ref, r.amount, r.status, r.admin_notes,
+           r.created_at, r.reviewed_at,
+           u.shop_name, u.phone, u.owner_name
+    FROM subscription_requests r
+    JOIN users u ON u.id = r.user_id
+    WHERE r.status IN ('approved', 'rejected')
+    ORDER BY r.reviewed_at DESC
+    LIMIT 20
+  `).all();
+
+  return json({
+    success: true,
+    pending: pendingResult.results || [],
+    recent: recentResult.results || []
+  }, 200, request);
+}
+
+async function adminApproveRequest(request, env, requestId) {
+  const session = await requireSession(request, env);
+  if (session.error) return session.error;
+
+  if (!session.user.isAdmin) {
+    return json({ success: false, error: "غير مصرح." }, 403, request);
+  }
+
+  const reqRow = await env.DB.prepare(
+    "SELECT id, user_id, plan_days, status FROM subscription_requests WHERE id = ? LIMIT 1"
+  ).bind(requestId).first();
+
+  if (!reqRow) {
+    return json({ success: false, error: "الطلب غير موجود." }, 404, request);
+  }
+
+  if (reqRow.status !== "pending") {
+    return json({ success: false, error: "تمت مراجعة الطلب مسبقاً." }, 409, request);
+  }
+
+  const days = Number(reqRow.plan_days || SUBSCRIPTION_DAYS);
+  const now = new Date().toISOString();
+
+  const existing = await env.DB.prepare(
+    "SELECT user_id, expires_at FROM subscriptions WHERE user_id = ? LIMIT 1"
+  ).bind(reqRow.user_id).first();
+
+  if (existing) {
+    const baseMs = existing.expires_at && Date.parse(existing.expires_at) > Date.now()
+      ? Date.parse(existing.expires_at)
+      : Date.now();
+    const newExpires = new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString();
+
+    await env.DB.batch([
+      env.DB.prepare(`
+        UPDATE subscriptions
+        SET status = 'active', plan = 'monthly', expires_at = ?, updated_at = ?
+        WHERE user_id = ?
+      `).bind(newExpires, now, reqRow.user_id),
+      env.DB.prepare(`
+        UPDATE subscription_requests
+        SET status = 'approved', reviewed_at = ?
+        WHERE id = ?
+      `).bind(now, requestId)
+    ]);
+  } else {
+    const expires = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+
+    await env.DB.batch([
+      env.DB.prepare(`
+        INSERT INTO subscriptions (user_id, status, plan, started_at, expires_at, updated_at)
+        VALUES (?, 'active', 'monthly', ?, ?, ?)
+      `).bind(reqRow.user_id, now, expires, now),
+      env.DB.prepare(`
+        UPDATE subscription_requests
+        SET status = 'approved', reviewed_at = ?
+        WHERE id = ?
+      `).bind(now, requestId)
+    ]);
+  }
+
+  return json({
+    success: true,
+    message: "تمت الموافقة وتفعيل الاشتراك " + days + " يوم."
+  }, 200, request);
+}
+
+async function adminRejectRequest(request, env, requestId) {
+  const session = await requireSession(request, env);
+  if (session.error) return session.error;
+
+  if (!session.user.isAdmin) {
+    return json({ success: false, error: "غير مصرح." }, 403, request);
+  }
+
+  const body = await readBody(request);
+  if (body.error) return json({ success: false, error: body.error }, 400, request);
+
+  const reason = cleanText(body.reason, 300) || "لم يصل المبلغ";
+
+  const reqRow = await env.DB.prepare(
+    "SELECT id, status FROM subscription_requests WHERE id = ? LIMIT 1"
+  ).bind(requestId).first();
+
+  if (!reqRow) {
+    return json({ success: false, error: "الطلب غير موجود." }, 404, request);
+  }
+
+  if (reqRow.status !== "pending") {
+    return json({ success: false, error: "تمت مراجعة الطلب مسبقاً." }, 409, request);
+  }
+
+  await env.DB.prepare(`
+    UPDATE subscription_requests
+    SET status = 'rejected', admin_notes = ?, reviewed_at = datetime('now')
+    WHERE id = ?
+  `).bind(reason, requestId).run();
+
+  return json({
+    success: true,
+    message: "تم رفض الطلب."
+  }, 200, request);
 }
