@@ -259,10 +259,19 @@ footer{text-align:center;padding:20px;color:var(--muted);font-size:13px}
   <section id="adminSection" class="card hidden">
   <div class="actions">
     <h2>🛡️ لوحة الإدارة</h2>
+    <button type="button" id="showRenewalRequests" class="secondary">📋 طلبات التجديد</button>
     <button type="button" id="adminBack" class="secondary">رجوع</button>
   </div>
   <div id="adminMessage" aria-live="polite"></div>
   <div id="adminContent"></div>
+</section>
+  <section id="adminRequestsSection" class="card hidden">
+  <div class="actions">
+    <h2>📋 طلبات التجديد</h2>
+    <button type="button" id="adminRequestsBack" class="secondary">رجوع</button>
+  </div>
+  <div id="adminRequestsMessage" aria-live="polite"></div>
+  <div id="adminRequestsContent"></div>
 </section>
   <section id="renewalSection" class="card hidden">
   <div class="actions">
@@ -361,6 +370,7 @@ function showAuth(message = "") {
   $("settingsSection").classList.add("hidden");
   $("renewalSection").classList.add("hidden");
   $("adminSection").classList.add("hidden");
+  $("adminRequestsSection").classList.add("hidden");
   $("authSection").classList.remove("hidden");
   $("headerStatus").textContent = "حسابك التجاري";
   showForm("loginForm");
@@ -404,6 +414,9 @@ function post(path, data) {
 function showDashboard() {
   $("authSection").classList.add("hidden");
   $("settingsSection").classList.add("hidden");
+  $("adminSection").classList.add("hidden");
+$("renewalSection").classList.add("hidden");
+$("adminRequestsSection").classList.add("hidden");
   $("dashboardSection").classList.remove("hidden");
   $("headerStatus").textContent = "لوحة إدارة متجرك";
 }
@@ -753,6 +766,7 @@ $("logoutButton").addEventListener("click", async () => {
   currentCustomer = null;
   currentProfile = null;
   $("adminSection").classList.add("hidden");
+  $("adminRequestsSection").classList.add("hidden");
 $("adminButton").classList.add("hidden");
 currentUser = null;
   $("renewalSection").classList.add("hidden");
@@ -883,6 +897,7 @@ function showRenewal(sub, latestReq, pricing, paymentInfo) {
   $("dashboardSection").classList.add("hidden");
   $("settingsSection").classList.add("hidden");
   $("adminSection").classList.add("hidden");
+  $("adminRequestsSection").classList.add("hidden");
   $("authSection").classList.add("hidden");
   $("renewalSection").classList.remove("hidden");
   $("headerStatus").textContent = "تجديد الاشتراك";
@@ -961,11 +976,152 @@ $("logoutFromRenewal").addEventListener("click", async () => {
   $("loginPassword").value = "";
   showAuth();
 });
+// ===== Admin: Renewal Requests =====
+
+$("showRenewalRequests").addEventListener("click", () => {
+  $("adminSection").classList.add("hidden");
+  $("adminRequestsSection").classList.remove("hidden");
+  $("headerStatus").textContent = "طلبات التجديد";
+  loadRenewalRequests();
+});
+
+$("adminRequestsBack").addEventListener("click", () => {
+  $("adminRequestsSection").classList.add("hidden");
+  $("adminSection").classList.remove("hidden");
+  $("headerStatus").textContent = "لوحة الإدارة";
+});
+
+async function loadRenewalRequests() {
+  const content = $("adminRequestsContent");
+  content.replaceChildren();
+  content.innerHTML = '<p class="muted">جاري التحميل...</p>';
+  $("adminRequestsMessage").textContent = "";
+
+  try {
+    const result = await api("/admin/subscription-requests", {method:"GET"});
+    renderRenewalRequests(result.pending || [], result.recent || []);
+  } catch(error) {
+    showMessage(error.message, false, "adminRequestsMessage");
+    content.replaceChildren();
+  }
+}
+
+function renderRenewalRequests(pending, recent) {
+  const content = $("adminRequestsContent");
+  content.replaceChildren();
+
+  const pendingHeader = document.createElement("h3");
+  pendingHeader.textContent = "⏳ طلبات معلقة (" + pending.length + ")";
+  content.appendChild(pendingHeader);
+
+  if (!pending.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = "لا توجد طلبات معلقة.";
+    content.appendChild(empty);
+  } else {
+    pending.forEach(req => {
+      const card = document.createElement("div");
+      card.style.cssText = "padding:14px;border:1px solid #d7e3f2;border-radius:10px;margin-bottom:10px;background:#f5f9ff;";
+
+      card.innerHTML =
+        '<h4 style="margin:0 0 6px;color:#172b45">' + (req.shop_name || "-") + '</h4>' +
+        '<p class="muted" style="margin:4px 0;font-size:13px">' +
+          '👤 ' + (req.owner_name || "-") + '<br>' +
+          '📞 ' + (req.phone || "-") + '<br>' +
+          '💰 المبلغ: ' + money(req.amount) + '<br>' +
+          '🔢 رقم الإيداع: <strong style="color:#1769d2">' + req.deposit_ref + '</strong><br>' +
+          '📅 ' + (req.created_at || "-").slice(0, 19).replace("T", " ") +
+        '</p>';
+
+      const actions = document.createElement("div");
+      actions.className = "actions";
+      actions.style.marginTop = "10px";
+
+      const approveBtn = document.createElement("button");
+      approveBtn.type = "button";
+      approveBtn.className = "small";
+      approveBtn.textContent = "✅ موافقة";
+      approveBtn.style.background = "#16845b";
+      approveBtn.addEventListener("click", () => approveRenewalRequest(req.id, approveBtn));
+
+      const rejectBtn = document.createElement("button");
+      rejectBtn.type = "button";
+      rejectBtn.className = "small secondary";
+      rejectBtn.textContent = "❌ رفض";
+      rejectBtn.addEventListener("click", () => rejectRenewalRequest(req.id, rejectBtn));
+
+      actions.append(approveBtn, rejectBtn);
+      card.appendChild(actions);
+      content.appendChild(card);
+    });
+  }
+
+  if (recent.length) {
+    const recentHeader = document.createElement("h3");
+    recentHeader.textContent = "📋 آخر الطلبات المراجعة";
+    recentHeader.style.marginTop = "20px";
+    content.appendChild(recentHeader);
+
+    recent.forEach(req => {
+      const card = document.createElement("div");
+      card.style.cssText = "padding:10px;border:1px solid #d7e3f2;border-radius:8px;margin-bottom:8px;background:#fff;";
+
+      const statusText = req.status === "approved" ? "✅ موافق" : "❌ مرفوض";
+      const statusColor = req.status === "approved" ? "#16845b" : "#b45309";
+
+      card.innerHTML =
+        '<p style="margin:0;font-size:14px"><strong>' + (req.shop_name || "-") + '</strong> — <span style="color:' + statusColor + ';font-weight:bold">' + statusText + '</span></p>' +
+        '<p class="muted" style="margin:4px 0;font-size:12px">' +
+          '💰 ' + money(req.amount) + ' • 🔢 ' + req.deposit_ref +
+          (req.admin_notes ? ' • 📝 ' + req.admin_notes : '') +
+        '</p>';
+
+      content.appendChild(card);
+    });
+  }
+}
+
+async function approveRenewalRequest(requestId, btn) {
+  if (!confirm("متأكد من الموافقة؟ سيتم تفعيل الاشتراك 30 يوم.")) return;
+
+  btn.disabled = true;
+  btn.textContent = "...";
+
+  try {
+    const result = await post("/admin/subscription-requests/" + encodeURIComponent(requestId) + "/approve", {});
+    showMessage(result.message || "تمت الموافقة.", true, "adminRequestsMessage");
+    await loadRenewalRequests();
+  } catch(error) {
+    showMessage(error.message, false, "adminRequestsMessage");
+    btn.disabled = false;
+    btn.textContent = "✅ موافقة";
+  }
+}
+
+async function rejectRenewalRequest(requestId, btn) {
+  const reason = prompt("سبب الرفض:", "لم يصل المبلغ");
+  if (reason === null) return;
+
+  btn.disabled = true;
+  btn.textContent = "...";
+
+  try {
+    const result = await post("/admin/subscription-requests/" + encodeURIComponent(requestId) + "/reject", { reason });
+    showMessage(result.message || "تم الرفض.", true, "adminRequestsMessage");
+    await loadRenewalRequests();
+  } catch(error) {
+    showMessage(error.message, false, "adminRequestsMessage");
+    btn.disabled = false;
+    btn.textContent = "❌ رفض";
+  }
+}
 
 async function initialize() {
   showForm("loginForm");
   $("settingsSection").classList.add("hidden");
   $("adminSection").classList.add("hidden");
+  $("adminRequestsSection").classList.add("hidden");
   $("renewalSection").classList.add("hidden");
   $("adminButton").classList.add("hidden");
   try {
